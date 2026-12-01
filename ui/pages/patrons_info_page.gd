@@ -264,14 +264,14 @@ func _set_seal_art(p_btn: String, p_item: String) -> void:
 	if _seal_shader == null:
 		_seal_shader = Shader.new()
 		_seal_shader.code = SEAL_SHADER_CODE
-	var tr := TextureRect.new()
-	tr.name = SEAL_ART_NAME
-	tr.set_meta("page_extra", true)
-	tr.texture = tex
-	tr.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
-	tr.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_CENTERED
-	tr.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
-	tr.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	var tex_rect := TextureRect.new()
+	tex_rect.name = SEAL_ART_NAME
+	tex_rect.set_meta("page_extra", true)
+	tex_rect.texture = tex
+	tex_rect.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
+	tex_rect.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_CENTERED
+	tex_rect.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	tex_rect.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	var mat := ShaderMaterial.new()
 	mat.shader = _seal_shader
 	# 图集纹理：把 region 在图集里的归一化矩形喂给 shader，遮罩才能按「印章自身」算
@@ -285,8 +285,8 @@ func _set_seal_art(p_btn: String, p_item: String) -> void:
 					at.region.position.y / asz.y,
 					at.region.size.x / asz.x,
 					at.region.size.y / asz.y))
-	tr.material = mat
-	host.add_child(tr)
+	tex_rect.material = mat
+	host.add_child(tex_rect)
 
 
 func _pkg_texture(p_item: String) -> Texture2D:
@@ -320,21 +320,21 @@ func _bind_quality(p_quality: int) -> void:
 		tex = load(path)
 	if tex == null:
 		return
-	var tr := TextureRect.new()
-	tr.name = "QualityPlate"
-	tr.set_meta("page_quality_plate", true)
-	tr.texture = tex
-	tr.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
-	tr.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_CENTERED
-	tr.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	var tex_rect := TextureRect.new()
+	tex_rect.name = "QualityPlate"
+	tex_rect.set_meta("page_quality_plate", true)
+	tex_rect.texture = tex
+	tex_rect.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
+	tex_rect.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_CENTERED
+	tex_rect.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	# 注意：生成的包装类（UI_Basic3QualityItem）不暴露 position/size，只能取底层 Node
 	var qnode := qi.node as Control
 	if qnode == null:
 		return
-	tr.position = qnode.position
-	tr.size = qnode.size
-	host.add_child(tr)
-	host.move_child(tr, 0)
+	tex_rect.position = qnode.position
+	tex_rect.size = qnode.size
+	host.add_child(tex_rect)
+	host.move_child(tex_rect, 0)
 
 
 # 立绘：原件这里挂 Spine 骨骼，项目暂无 Spine 运行时 → 用静态立绘占位（重绑时先清旧的）
@@ -356,15 +356,15 @@ func _bind_portrait(p_portrait: String) -> void:
 	var tex := _hero_texture(p_portrait)
 	if tex == null:
 		return
-	var tr := TextureRect.new()
-	tr.name = "PortraitPlaceholder"
-	tr.set_meta("page_extra", true)
-	tr.texture = tex
-	tr.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
-	tr.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_CENTERED
-	tr.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
-	tr.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	(sk.node as Node).add_child(tr)
+	var tex_rect := TextureRect.new()
+	tex_rect.name = "PortraitPlaceholder"
+	tex_rect.set_meta("page_extra", true)
+	tex_rect.texture = tex
+	tex_rect.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
+	tex_rect.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_CENTERED
+	tex_rect.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	tex_rect.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	(sk.node as Node).add_child(tex_rect)
 
 
 func _hero_texture(p_id: String) -> Texture2D:
@@ -408,7 +408,6 @@ func _bind_level_plate(p: Dictionary) -> void:
 		mx.visible = is_max
 	# 消耗行（见识）：满级与突破态都不该出现——突破花的是风雅颂，原件该处显示「连续十次」勾选
 	var show_cost: bool = (not is_max) and (not need_break)
-	var cost := str(p.get("cost", ""))
 	for nm in ["txt_cost", "img_cost", "bg_cost"]:
 		var o := find(nm)
 		if o != null:
@@ -448,15 +447,15 @@ func _paint_art_over(p_btn: String, p_file: String) -> void:
 	var old := host.get_node_or_null(NodePath("ArtOver"))
 	if old != null:
 		old.free()
-	var tr := TextureRect.new()
-	tr.name = "ArtOver"
-	tr.set_meta("page_extra", true)
-	tr.texture = tex
-	tr.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
-	tr.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_CENTERED
-	tr.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	tr.set_anchors_preset(Control.PRESET_FULL_RECT)
-	host.add_child(tr)
+	var tex_rect := TextureRect.new()
+	tex_rect.name = "ArtOver"
+	tex_rect.set_meta("page_extra", true)
+	tex_rect.texture = tex
+	tex_rect.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
+	tex_rect.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_CENTERED
+	tex_rect.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	tex_rect.set_anchors_preset(Control.PRESET_FULL_RECT)
+	host.add_child(tex_rect)
 
 
 func _paint_cost_icon(p_loader: FGUIObject, p_path: String) -> void:
@@ -475,19 +474,19 @@ func _paint_cost_icon(p_loader: FGUIObject, p_path: String) -> void:
 	var tex := _file_texture(p_path)
 	if tex == null:
 		return
-	var tr := TextureRect.new()
-	tr.name = COST_ICON_NAME
-	tr.set_meta("page_extra", true)
-	tr.texture = tex
-	tr.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
-	tr.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_CENTERED
-	tr.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	var tex_rect := TextureRect.new()
+	tex_rect.name = COST_ICON_NAME
+	tex_rect.set_meta("page_extra", true)
+	tex_rect.texture = tex
+	tex_rect.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
+	tex_rect.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_CENTERED
+	tex_rect.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	# 与 txt_cost 同高：原件数字设计字号 26，图标取 30 见方，并把数字右移给它腾位置
 	var h := 30.0
 	var base := (p_loader.node as Control).position
-	tr.position = base + Vector2(0, 4)
-	tr.size = Vector2(h, h)
-	host.add_child(tr)
+	tex_rect.position = base + Vector2(0, 4)
+	tex_rect.size = Vector2(h, h)
+	host.add_child(tex_rect)
 	var tc := find("txt_cost")
 	if tc != null and tc.node is Control:
 		var tcn := tc.node as Control
@@ -529,13 +528,13 @@ func _bind_ten_toggle(p: Dictionary, p_show: bool) -> void:
 	var lab := find("ten_upgrade_item/txt_toggle")
 	if lab != null and ("text" in lab):
 		lab.set("text", TEN_TOGGLE_HINT)
-	var on := bool(p.get("batch", false))
+	var batch_on := bool(p.get("batch", false))
 	var box := find("ten_upgrade_item/btn_toggle/n0")
 	if box != null:
 		box.visible = true
 	var mark := find("ten_upgrade_item/btn_toggle/n1")
 	if mark != null:
-		mark.visible = on
+		mark.visible = batch_on
 	if not p_show:
 		return
 	var hp = c.get("hero_page")
@@ -716,16 +715,16 @@ func _add_art(p_parent: Node, p_path: String, p_pos: Vector2, p_size: Vector2) -
 	var tex := _file_texture(p_path)
 	if tex == null:
 		return null
-	var tr := TextureRect.new()
-	tr.set_meta("page_extra", true)
-	tr.texture = tex
-	tr.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
-	tr.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_CENTERED
-	tr.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	p_parent.add_child(tr)
-	tr.position = p_pos
-	tr.size = p_size
-	return tr
+	var tex_rect := TextureRect.new()
+	tex_rect.set_meta("page_extra", true)
+	tex_rect.texture = tex
+	tex_rect.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
+	tex_rect.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_CENTERED
+	tex_rect.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	p_parent.add_child(tex_rect)
+	tex_rect.position = p_pos
+	tex_rect.size = p_size
+	return tex_rect
 
 
 func _make_label(p_text: String, p_pos: Vector2, p_size: Vector2, p_font: int, p_color: Color, p_outline: Color, p_align: int) -> Label:
@@ -733,7 +732,7 @@ func _make_label(p_text: String, p_pos: Vector2, p_size: Vector2, p_font: int, p
 	l.text = p_text
 	l.position = p_pos
 	l.size = p_size
-	l.horizontal_alignment = p_align
+	l.horizontal_alignment = p_align as HorizontalAlignment
 	l.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
 	l.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	l.add_theme_font_size_override("font_size", p_font)
@@ -1224,16 +1223,16 @@ func _paint_row_check(p_comp: FGUIComponent, p_on: bool) -> void:
 	var path := CHECK_ON_ICON if p_on else CHECK_OFF_ICON
 	if not ResourceLoader.exists(path):
 		return
-	var tr := TextureRect.new()
-	tr.name = ROW_CHECK_NAME
-	tr.set_meta("page_extra", true)
-	tr.texture = load(path)
-	tr.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
-	tr.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_CENTERED
-	tr.position = Vector2(14, 4)
-	tr.size = Vector2(32, 32)
-	tr.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	host.add_child(tr)
+	var tex_rect := TextureRect.new()
+	tex_rect.name = ROW_CHECK_NAME
+	tex_rect.set_meta("page_extra", true)
+	tex_rect.texture = load(path)
+	tex_rect.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
+	tex_rect.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_CENTERED
+	tex_rect.position = Vector2(14, 4)
+	tex_rect.size = Vector2(32, 32)
+	tex_rect.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	host.add_child(tex_rect)
 
 
 func _on_cost_row_toggle(p_use_baiye: bool) -> void:

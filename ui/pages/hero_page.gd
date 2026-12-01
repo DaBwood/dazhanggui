@@ -51,6 +51,21 @@ var _hero_card_h: int = 200        # 本次构建的卡片定高（分帧建卡�
 # ── FGUI 原件直载（2026-11-04）：门客列表/详情改用原作整窗（Patrons/Main、Patrons/Info）──
 # 旧手搓页（hero_page.tscn / hero_card.tscn）保留，置 false 可一键回退对照。
 const USE_FGUI_PAGES := true
+# 【2026-12-01 m07499】门客列表改用零件库原生重做（assets/parts 普通 PNG，不走 FGUI 运行时）。
+# 旧 FGUI 版整窗仍保留：USE_KIT_LIST=false 可一键回退对照。
+const USE_KIT_LIST := true
+const PatronsListKit = preload("res://ui/pages/patrons_list_kit.gd")
+var _kit_list: Control = null
+# 【2026-12-01 m07995】门客详情同样改用零件库原生重做（框架税为零：加色美术直接 BLEND_MODE_ADD）。
+# FGUI 版整窗保留作对照：USE_KIT_DETAIL=false 可一键回退。
+const USE_KIT_DETAIL := true
+const PatronsInfoKit = preload("res://ui/pages/patrons_info_kit.gd")
+var _kit_detail: Control = null
+# 【2026-12-01 m08715】门客信物页同样改用零件库原生重做（原件布局 Patrons/Token）。
+# FGUI 版 PatronsTokenPage 保留：USE_KIT_TOKEN=false 可一键回退对照。
+const USE_KIT_TOKEN := true
+const PatronsTokenKit = preload("res://ui/pages/patrons_token_kit.gd")
+var _kit_token: Control = null
 var _fgui_list: PatronsMainPage = null
 var _fgui_detail: PatronsInfoPage = null
 var _fgui_detail_hero: String = ""
@@ -156,6 +171,9 @@ func _ensure_fgui_list() -> void:
 	var host: Control = c.get_node_or_null("PageContainer/HeroPage")
 	if host == null:
 		return
+	if USE_KIT_LIST:
+		_ensure_kit_list(host)
+		return
 	if _fgui_list == null or not is_instance_valid(_fgui_list) or _fgui_list.obj == null or _fgui_list.obj.node == null:
 		for child in host.get_children():
 			child.queue_free()
@@ -165,6 +183,19 @@ func _ensure_fgui_list() -> void:
 			push_error("HeroPage: FGUI 门客列表建失败（Patrons/Main）")
 			return
 	_fgui_list.bind_with(_fgui_list_payload())
+
+
+# 零件库原生列表：首次建壳，之后只刷数据（同一份 payload，交互回调一致）
+func _ensure_kit_list(host: Control) -> void:
+	if _kit_list == null or not is_instance_valid(_kit_list):
+		for child in host.get_children():
+			child.queue_free()
+		var page: Control = PatronsListKit.new()
+		page.setup(c)
+		page.open(host, _fgui_list_payload())
+		_kit_list = page
+		return
+	_kit_list.open(host, _fgui_list_payload())
 
 
 func _fgui_list_payload() -> Dictionary:
@@ -210,6 +241,9 @@ func _fgui_list_payload() -> Dictionary:
 
 # 点卡 → 原作详情窗（Patrons/Info）。MODE_POPUP 自带变暗底，列表留作背景可见。
 func _open_fgui_detail(hero_id: String) -> void:
+	if USE_KIT_DETAIL:
+		_open_kit_detail(hero_id)
+		return
 	if not data.heroes.has(hero_id):
 		_on_locked_hero_clicked(hero_id)
 		return
@@ -231,6 +265,28 @@ func _open_fgui_detail(hero_id: String) -> void:
 			return
 	_fgui_detail_hero = hero_id
 	_fgui_detail.bind_with(_fgui_detail_payload(hero_id))
+
+
+# 零件库原生详情：首次建壳，之后只重灌数据（payload 与 FGUI 版完全同构）
+func _open_kit_detail(hero_id: String) -> void:
+	if not data.heroes.has(hero_id):
+		_on_locked_hero_clicked(hero_id)
+		return
+	current_hero_id = hero_id
+	_hide_chrome(true)
+	var pc: Control = c.get_node_or_null("PageContainer")
+	if pc != null:
+		pc.visible = false
+	_ensure_detail_backdrop()
+	var payload: Dictionary = _fgui_detail_payload(hero_id)
+	if _kit_detail == null or not is_instance_valid(_kit_detail):
+		var page: Control = PatronsInfoKit.new()
+		page.setup(c)
+		page.open(c, payload)
+		_kit_detail = page
+	else:
+		_kit_detail.open(_kit_detail.get_parent() as Control, payload)
+	_fgui_detail_hero = hero_id
 
 
 # 详情整屏时藏掉手搓顶栏/底栏，关闭时按原样恢复
@@ -264,13 +320,13 @@ const DETAIL_BG_PATH := "res://assets/ui/hero_detail_bg.png"
 func _ensure_detail_backdrop() -> void:
 	var bd: Control = c.get_node_or_null("HeroDetailBackdrop")
 	if bd == null:
-		var tr := TextureRect.new()
-		tr.name = "HeroDetailBackdrop"
+		var tex_rect := TextureRect.new()
+		tex_rect.name = "HeroDetailBackdrop"
 		var room_tex: Texture2D = _detail_bg_texture()
 		if room_tex != null:
 			# 原件木屋背景（大掌柜_assets/clean/backgrounds/newGui/Frame/bg1.png），cover 裁切铺满
-			tr.texture = room_tex
-			tr.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_COVERED
+			tex_rect.texture = room_tex
+			tex_rect.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_COVERED
 		else:
 			var grad := Gradient.new()
 			grad.set_color(0, Color(0.22, 0.16, 0.11))
@@ -281,13 +337,13 @@ func _ensure_detail_backdrop() -> void:
 			gt.fill_to = Vector2(0.3, 1)
 			gt.width = 16
 			gt.height = 256
-			tr.texture = gt
-			tr.stretch_mode = TextureRect.STRETCH_SCALE
-		tr.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
-		tr.mouse_filter = Control.MOUSE_FILTER_IGNORE
-		tr.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
-		c.add_child(tr)
-		bd = tr
+			tex_rect.texture = gt
+			tex_rect.stretch_mode = TextureRect.STRETCH_SCALE
+		tex_rect.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
+		tex_rect.mouse_filter = Control.MOUSE_FILTER_IGNORE
+		tex_rect.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+		c.add_child(tex_rect)
+		bd = tex_rect
 	bd.visible = true
 	c.move_child(bd, 0)
 
@@ -328,8 +384,10 @@ func fgui_detail_nav(p_dir: int) -> void:
 # 打开时把门客详情页藏起来但保留实例，关掉信物页再显回来（原作是详情页上覆盖一层）
 var _fgui_token: PatronsTokenPage = null
 func _open_fgui_token(hero_id: String) -> void:
-	if _fgui_detail != null and is_instance_valid(_fgui_detail) and _fgui_detail.obj != null:
-		_fgui_detail.obj.node.visible = false
+	if USE_KIT_TOKEN:
+		_open_kit_token(hero_id)
+		return
+	_set_detail_visible(false)
 	if _fgui_token == null or not is_instance_valid(_fgui_token) or _fgui_token.obj == null:
 		_fgui_token = PatronsTokenPage.new(c)
 		if not _fgui_token.ensure_built(c, FguiPage.MODE_FULL):
@@ -339,12 +397,33 @@ func _open_fgui_token(hero_id: String) -> void:
 	_fgui_token.bind_with({"hero_id": hero_id, "on_close": Callable(self, "_close_fgui_token")})
 
 
+func _open_kit_token(hero_id: String) -> void:
+	_set_detail_visible(false)
+	if _kit_token == null or not is_instance_valid(_kit_token):
+		_kit_token = PatronsTokenKit.new()
+		_kit_token.setup(c)
+	_kit_token.open(c, {"hero_id": hero_id, "on_close": Callable(self, "_close_fgui_token")})
+
+
 func _close_fgui_token() -> void:
+	if USE_KIT_TOKEN:
+		if _kit_token != null and is_instance_valid(_kit_token):
+			_kit_token.queue_free()
+		_kit_token = null
+		_set_detail_visible(true)
+		return
 	if _fgui_token != null and is_instance_valid(_fgui_token):
 		_fgui_token.close()
 	_fgui_token = null
+	_set_detail_visible(true)
+
+
+# 详情页（FGUI 版 / 零件库版）整页显隐：信物页盖在上面时用
+func _set_detail_visible(p_vis: bool) -> void:
 	if _fgui_detail != null and is_instance_valid(_fgui_detail) and _fgui_detail.obj != null:
-		_fgui_detail.obj.node.visible = true
+		_fgui_detail.obj.node.visible = p_vis
+	if _kit_detail != null and is_instance_valid(_kit_detail):
+		_kit_detail.visible = p_vis
 
 
 func _close_fgui_detail() -> void:
@@ -352,9 +431,16 @@ func _close_fgui_detail() -> void:
 	if _fgui_token != null and is_instance_valid(_fgui_token):
 		_fgui_token.close()
 	_fgui_token = null
+	if _kit_token != null and is_instance_valid(_kit_token):
+		_kit_token.queue_free()
+	_kit_token = null
 	if _fgui_detail != null and is_instance_valid(_fgui_detail):
 		_fgui_detail.close()
 	_fgui_detail = null
+	# 零件库版：直接销毁节点（它的 _on_close 回调就是本函数，不能再调 close 递归）
+	if _kit_detail != null and is_instance_valid(_kit_detail):
+		_kit_detail.queue_free()
+	_kit_detail = null
 	_fgui_detail_hero = ""
 	current_hero_id = ""
 	var pc: Control = c.get_node_or_null("PageContainer")
@@ -386,7 +472,7 @@ func _fgui_detail_payload(hero_id: String) -> Dictionary:
 	var cricket_id := str(data.cuzhi_system.get_equipped_cricket(hero_id))
 	var cricket_name: String = str(data.cuzhi_system.get_cricket_data(cricket_id).get("name", "")) if cricket_id != "" else ""
 	# 晋升机制（赋诗/厨艺/摸金…）：原件右列上方那颗印章按钮的名字与图案都按它决定（m02190）
-	var promo: Dictionary = h.get("promotion", {}) if h.get("promotion") is Dictionary else {}
+	var promo_info: Dictionary = h.get("promotion", {}) if h.get("promotion") is Dictionary else {}
 	# 晋升入口种类（判定与 update_hero_panel 的 PromoBtn 同口径）：凤魁 > 简单晋升（服装一键）> 普通晋升
 	# m02910 用户：「赋诗系统还没接入」——印章点了要真开既有面板，不能只弹「后续版本开放」
 	var promo_kind := ""
@@ -404,7 +490,7 @@ func _fgui_detail_payload(hero_id: String) -> Dictionary:
 		promo_kind = "fengkui"
 	elif simple_ready:
 		promo_kind = "simple"
-	elif not promo.is_empty():
+	elif not promo_info.is_empty():
 		promo_kind = "promotion"
 	# 等级三态（原作口径，模拟器小舞 Lv100「修炼+突破」/李白 765「已满级」）：
 	# 未到本次突破上限=升级；到了上限但没到 765=突破；765=已满级
@@ -469,7 +555,7 @@ func fgui_set_use_baiye(p_use: bool) -> void:
 
 # 升级是否走十连：FGUI 详情页开着时以页面勾选为准，否则读手搓面板的复选框（两处共用同一份消耗/实扣口径）
 func _is_batch_on() -> bool:
-	if _fgui_detail != null:
+	if _fgui_detail != null or (_kit_detail != null and is_instance_valid(_kit_detail)):
 		return _fgui_batch
 	if c.has_node("HeroPanel/RightArtBar/BatchCheck"):
 		return c.get_node("HeroPanel/RightArtBar/BatchCheck").button_pressed
@@ -623,6 +709,10 @@ func update_hero_panel():
 	HeroData.invalidate_income_cache()
 	if USE_FGUI_PAGES:
 		# 原件详情窗：重灌一次数据即可（不再重建手搓面板）
+		if USE_KIT_DETAIL:
+			if _kit_detail != null and is_instance_valid(_kit_detail) and _fgui_detail_hero != "":
+				_kit_detail.open(_kit_detail.get_parent() as Control, _fgui_detail_payload(_fgui_detail_hero))
+			return
 		if _fgui_detail != null and is_instance_valid(_fgui_detail) and _fgui_detail_hero != "":
 			_fgui_detail.bind_with(_fgui_detail_payload(_fgui_detail_hero))
 		return
@@ -1327,6 +1417,10 @@ func open_hero_detail(hero_id: String):
 
 func update_hero_list():
 	if USE_FGUI_PAGES:
+		if USE_KIT_LIST:
+			if _kit_list != null and is_instance_valid(_kit_list):
+				_kit_list.open(_kit_list.get_parent() as Control, _fgui_list_payload())
+			return
 		if _fgui_list != null and is_instance_valid(_fgui_list) and _fgui_list.obj != null:
 			_fgui_list.bind_with(_fgui_list_payload())
 		return

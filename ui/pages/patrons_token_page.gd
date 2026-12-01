@@ -78,7 +78,7 @@ func _bind_title() -> void:
 
 # 竖排名牌：原件 nameItem 在 Token 里尺寸是 0×0（运行期定），子件图集也不全，
 # 改用项目里已验过的 banner_q%d.png 贴一枚 + 自绘竖排信物名（同 info 页口径）。
-func _bind_name(p: Dictionary, p_cfg: Dictionary, p_has: bool) -> void:
+func _bind_name(_p: Dictionary, p_cfg: Dictionary, p_has: bool) -> void:
 	var ov := _ensure_overlay()
 	if ov == null:
 		return
@@ -120,12 +120,12 @@ func _bind_art(p: Dictionary, p_has: bool) -> void:
 		tex = _file_tex(PORTRAIT_DIR + str(p.get("portrait", hero_id)) + ".png")
 	if tex == null:
 		return
-	var tr := _tex_rect(tex, Vector2.ZERO, Vector2.ZERO)
-	tr.name = "TokenArt"
-	tr.set_meta("page_extra", true)
-	tr.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_CENTERED
-	tr.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
-	(sk.node as Node).add_child(tr)
+	var tex_rect := _tex_rect(tex, Vector2.ZERO, Vector2.ZERO)
+	tex_rect.name = "TokenArt"
+	tex_rect.set_meta("page_extra", true)
+	tex_rect.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_CENTERED
+	tex_rect.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	(sk.node as Node).add_child(tex_rect)
 
 
 # 左=主人（资质+N），右=第一羁绊（赚钱+X%）；未绑定显原件 imgAdd + 提示
@@ -199,11 +199,11 @@ func _bind_relation_item(p_node: String, p_hero: String, p_name: String) -> void
 		tex = _file_tex(PORTRAIT_DIR + p_hero + ".png")
 	if tex == null:
 		return
-	var tr := _tex_rect(tex, Vector2.ZERO, Vector2.ZERO)
-	tr.set_meta("page_extra", true)
-	tr.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_CENTERED
-	tr.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
-	host.add_child(tr)
+	var tex_rect := _tex_rect(tex, Vector2.ZERO, Vector2.ZERO)
+	tex_rect.set_meta("page_extra", true)
+	tex_rect.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_CENTERED
+	tex_rect.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	host.add_child(tex_rect)
 
 
 # 信物等级面板：标题 / 技能图标 / 名称等级 / 资质描述 / 绑定上限 / 消耗 / 升级按钮 / 十连勾选
@@ -497,12 +497,12 @@ func _item_icon(p_id: String) -> Texture2D:
 				var m: Variant = parsed.get("map", null)
 				if typeof(m) == TYPE_DICTIONARY:
 					_icon_map = m
-	var icon := str((_icon_map.get(p_id, {}) as Dictionary).get("icon", ""))
-	if icon == "":
-		icon = str(c.data.ITEM_CONFIG.get(p_id, {}).get("icon", ""))
-	if icon == "":
+	var icon_id := str((_icon_map.get(p_id, {}) as Dictionary).get("icon", ""))
+	if icon_id == "":
+		icon_id = str(c.data.ITEM_CONFIG.get(p_id, {}).get("icon", ""))
+	if icon_id == "":
 		return null
-	var fp := ITEM_ICON_DIR2 + icon + ".png"
+	var fp := ITEM_ICON_DIR2 + icon_id + ".png"
 	if not FileAccess.file_exists(fp):
 		return null
 	return _file_tex(fp)
@@ -533,11 +533,11 @@ func _bind_icon_in(p_target: Variant, p_tex: Texture2D) -> void:
 			ch.queue_free()
 	if p_tex == null:
 		return
-	var tr := _tex_rect(p_tex, Vector2.ZERO, Vector2.ZERO)
-	tr.set_meta("page_icon_tex", true)
-	tr.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_CENTERED
-	tr.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
-	host.add_child(tr)
+	var tex_rect := _tex_rect(p_tex, Vector2.ZERO, Vector2.ZERO)
+	tex_rect.set_meta("page_icon_tex", true)
+	tex_rect.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_CENTERED
+	tex_rect.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	host.add_child(tex_rect)
 
 
 # 在任意原件组件内部按路径找子件（支持驼峰/下划线两种名）
@@ -614,15 +614,15 @@ func _file_tex(p_path: String) -> Texture2D:
 func _tex_rect(p_tex: Texture2D, p_pos: Vector2, p_size: Vector2) -> TextureRect:
 	if p_tex == null:
 		return null
-	var tr := TextureRect.new()
-	tr.texture = p_tex
-	tr.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
-	tr.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_CENTERED
-	tr.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	var tex_rect := TextureRect.new()
+	tex_rect.texture = p_tex
+	tex_rect.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
+	tex_rect.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_CENTERED
+	tex_rect.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	if p_size != Vector2.ZERO:
-		tr.position = p_pos
-		tr.size = p_size
-	return tr
+		tex_rect.position = p_pos
+		tex_rect.size = p_size
+	return tex_rect
 
 
 func _label(p_text: String, p_pos: Vector2, p_size: Vector2, p_font: int, p_color: Color,
@@ -631,7 +631,7 @@ func _label(p_text: String, p_pos: Vector2, p_size: Vector2, p_font: int, p_colo
 	l.text = p_text
 	l.position = p_pos
 	l.size = p_size
-	l.horizontal_alignment = p_align
+	l.horizontal_alignment = p_align as HorizontalAlignment
 	l.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
 	l.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	l.add_theme_font_size_override("font_size", p_font)

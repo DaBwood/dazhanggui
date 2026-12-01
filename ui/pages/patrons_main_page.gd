@@ -132,20 +132,20 @@ func _portrait(item: FGUIComponent, hero_id: String) -> void:
 			break
 	if tex == null:
 		return
-	var tr := TextureRect.new()
-	tr.name = "Portrait"
-	tr.texture = tex
-	tr.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	tr.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
-	tr.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_CENTERED
-	tr.position = Vector2(0.0, CARD_Y)
-	tr.size = Vector2(CARD_W, CARD_H)
-	item.node.add_child(tr)
+	var tex_rect := TextureRect.new()
+	tex_rect.name = "Portrait"
+	tex_rect.texture = tex
+	tex_rect.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	tex_rect.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
+	tex_rect.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_CENTERED
+	tex_rect.position = Vector2(0.0, CARD_Y)
+	tex_rect.size = Vector2(CARD_W, CARD_H)
+	item.node.add_child(tex_rect)
 	# 立绘压在品质底/等级章之上、名牌与星条之下：bgItem 之后
 	var bg := item.get_child("bgItem")
 	if bg != null and bg.node != null:
 		var idx := bg.node.get_index() + 1
-		item.node.move_child(tr, idx)
+		item.node.move_child(tex_rect, idx)
 
 
 func _on_career(index: int) -> void:

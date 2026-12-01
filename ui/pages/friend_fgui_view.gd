@@ -35,7 +35,7 @@ static func ensure_packages() -> bool:
 	return true
 
 
-func ensure_built(parent: Node) -> bool:
+func ensure_built(_parent: Node) -> bool:
 	if _root != null and is_instance_valid(_root):
 		return true
 	if not ensure_packages():

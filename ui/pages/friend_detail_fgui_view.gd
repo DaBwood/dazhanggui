@@ -485,7 +485,7 @@ func set_gifts(rows: Array) -> void:
 
 
 ## 造一个背包同款格子（Items.BagItem1）：品质底 + 图标 + 数量，缩到 96 塞进礼物栏
-func _make_bag_cell(gid: String, icon_path: String, count: int, q: int) -> FGUIComponent:
+func _make_bag_cell(_gid: String, icon_path: String, count: int, q: int) -> FGUIComponent:
 	var pkg := FGUIPackage.get_by_name("Items")
 	if pkg == null:
 		FGUIPackage.add_package("res://assets/fgui/Items.fui")
