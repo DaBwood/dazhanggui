@@ -25,6 +25,12 @@ const SINGLE_USE_TYPES: Array = ["hero_box", "friend_box", "wushuang_cuzhi_box",
 # 右上「旧版」钮可切回旧版功能背包（道具使用/合成选择器全部保留）；"fgui"=原作整窗 "legacy"=旧版
 var _fgui: BagFguiView = null
 
+# 【新增 2026-12-01】零件库原生版（ui/pages/bag_kit.gd）：布局照抄原作 Bag/Main，
+# 美术全部来自 assets/parts 下的普通 PNG，不再依赖 FairyGUI 运行时（_fgui 分支保留作回退）。
+const USE_KIT_BAG := true
+const BagKitScript = preload("res://ui/pages/bag_kit.gd")
+var _kit: Control = null
+
 # 【新增】2026-11-01 道具图标：6 位图标 id 图库 + 工程道具 id 映射（clean/item_icons 流水线产出）
 const ICON_DIR := "res://assets/items/icons/"
 const ICON_MAP_PATH := "res://data/item_icon_map.json"
@@ -61,6 +67,8 @@ func _init(p_c):
 # 【新增 2026-11-01】离开背包页时收尾：原作整窗是挂在根节点上的覆盖层（不是 BagPage 子节点），
 # 必须显式隐藏，否则回府邸还顶着背包窗。顶栏/底栏不再隐藏，无需还原。
 func leave_fgui() -> void:
+	if _kit != null:
+		_kit.call("close")
 	if _fgui != null:
 		_fgui.set_visible(false)
 
@@ -71,6 +79,12 @@ func generate_bag_list():
 	# 背包页＝原作 FairyGUI 整窗（2026-11-01 起旧版功能背包已删除，不再有双模式切换）
 	# 懒建口径：仅背包页可见时才加载五包+建整窗（_enter_game 启动期调用时页面未显示，跳过不白付加载）
 	if not bag_page.visible:
+		return
+	if USE_KIT_BAG:
+		if _kit == null:
+			_kit = BagKitScript.new()
+			_kit.call("setup", c)
+		_kit.call("open", bag_page)
 		return
 	if _fgui == null:
 		_fgui = BagFguiView.new(c)

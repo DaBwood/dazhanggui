@@ -11,6 +11,7 @@ extends RefCounted
 #   res://assets/portraits/heroes/{hero_id}.png                 门客立绘（预留）
 #   res://assets/portraits/friends_cos/{friend_id}_{cos_id}.png 挚友服装立绘（预留）
 #   res://assets/portraits/heroes_cos/{hero_id}_{cos_id}.png    门客服装立绘（预留）
+const USE_KIT_FRIEND := true
 const PORTRAIT_DIR_FRIENDS := "res://assets/portraits/friends/"
 # 【新增 2026-11-04】技能/职业图标：职业图标 256×256（带金环，原作用在店铺技能格），
 # 技能图标 119×119（原件 BeautySkill 图集抠出来的圆形技能图，自带金环+圆形底）
@@ -135,8 +136,8 @@ func generate_friend_page():
 	grid.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	scroll.add_child(grid)
 
-	# --- FGUI 圆形挚友列表（原作 Patrons.DestinyBeautyItem）---
-	var fv_script: GDScript = load("res://ui/pages/friend_fgui_view.gd")
+	# --- 圆形挚友列表（2026-12-01 起默认走零件库原生版；USE_KIT_FRIEND=false 可回退 FGUI）---
+	var fv_script: GDScript = load("res://ui/pages/friend_list_kit.gd") if USE_KIT_FRIEND else load("res://ui/pages/friend_fgui_view.gd")
 	if fv_script != null:
 		_friend_fgui = fv_script.new(c)
 		_friend_fgui.name = "FriendFguiView"
@@ -450,7 +451,7 @@ func show_friend_detail(friend_id: String):
 	c._set_bars_visible(false)  # 【新增】进入详情页：隐藏顶栏底栏，立绘全屏
 	# 【新增】FGUI 详情页（静态首屏，叠在旧详情之上，旧页暂时隐藏）
 	if _friend_detail_fgui == null:
-		_friend_detail_fgui = load("res://ui/pages/friend_detail_fgui_view.gd").new(c)
+		_friend_detail_fgui = load("res://ui/pages/friend_detail_kit.gd").new(c) if USE_KIT_FRIEND else load("res://ui/pages/friend_detail_fgui_view.gd").new(c)
 	if _friend_detail_fgui != null and _friend_detail_fgui.ensure_built(page):
 		var fd = _friend_detail_fgui
 		fd.on_back = func() -> void: hide_friend_detail()
@@ -493,6 +494,8 @@ func _on_detail_tab(key: String) -> void:
 			_show_play_popup()
 		"cos":
 			_on_open_costume_popup()
+		"book":
+			c._show_success_popup("旅行册：记录挚友出游见闻，后续版本开放", 2.0, "info")
 		_:
 			c._show_success_popup("该功能后续版本开放", 0.0, "warn")
 
@@ -502,7 +505,7 @@ func _show_friend_looks() -> void:
 		return
 	var page = c.get_node("PageContainer/FriendPage")
 	if _friend_looks == null:
-		var script_res = load("res://ui/pages/friend_looks_fgui_view.gd")
+		var script_res = load("res://ui/pages/friend_looks_kit.gd") if USE_KIT_FRIEND else load("res://ui/pages/friend_looks_fgui_view.gd")
 		if script_res == null:
 			return
 		_friend_looks = script_res.new(c)

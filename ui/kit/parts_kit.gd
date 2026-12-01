@@ -95,7 +95,7 @@ static func _load_png_direct(path: String) -> Texture2D:
 		return null
 	var abs_path := ProjectSettings.globalize_path(path)
 	var im := Image.load_from_file(abs_path)
-	if img == null:
+	if im == null:
 		push_warning("[PartsKit] 图片解码失败: " + path)
 		return null
 	return ImageTexture.create_from_image(im)
