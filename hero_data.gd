@@ -121,7 +121,10 @@ static func get_base_income(g, hero_id: String) -> int:
 	var hero = g.heroes[hero_id]
 	# 【批次③】copy_max_level（王昭君·宁胡和议/花木兰·替父从军）：等级与突破都复制全门客最高者（2026-09-22 用户补拍板）
 	var eff_level = int(hero.level)
-	var eff_bt = int(hero.breakthrough_count)
+	# 【修】2026-11-04 m03910 用户：「资质的增加现在不会增加门客赚钱」
+	# 根因：未突破的门客 breakthrough_count=0 ⇒ 基础赚速 = 资质×等级×0 = 0，加资质自然不涨钱。
+	# 原作里未突破的门客也照样靠资质赚钱，突破是倍率不是开关 ⇒ 下限取 1。
+	var eff_bt = maxi(int(hero.breakthrough_count), 1)
 	var copy_stats: Dictionary = g.talent_system.get_copy_stats(hero_id)
 	if not copy_stats.is_empty():
 		eff_level = maxi(eff_level, int(copy_stats.get("level", 0)))
@@ -164,7 +167,8 @@ static func get_income(g, hero_id: String) -> int:
 # 【新增】贡献倍率部分（从 get_global_contribution 拆出，缓存重建时复用同一份收入快照）：
 # 收入 × 突破次数（copy_max_level 复制档取复制值，与 get_base_income 同口径）× 0.5
 static func _contribution_from_income(g, hero_id: String, income: int) -> int:
-	var eff_bt = int(g.heroes[hero_id].breakthrough_count)
+	# 与 get_base_income 同口径：未突破按 1 次计（否则贡献也是 0，总赚速虚低）
+	var eff_bt = maxi(int(g.heroes[hero_id].breakthrough_count), 1)
 	var copy_stats: Dictionary = g.talent_system.get_copy_stats(hero_id)
 	if not copy_stats.is_empty():
 		eff_bt = maxi(eff_bt, int(copy_stats.get("bt", 0)))

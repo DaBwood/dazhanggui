@@ -71,6 +71,15 @@ $env:APPDATA = Join-Path $env:TEMP 'dzg_godot_user'
 - 反馈统一 `c._show_success_popup(文本, auto_hide, kind)`：`ok` 金 / `warn` 红。
 - 品质色：普通 `#f2f2f2` / 优秀 `#3498db` / 卓越 `#9b59b6` / 传奇 `#e67e22` / 无双 `#e74c3c`。
 
+### FGUI 原件页（2026-11-04 起，门客两页已签收）
+
+- 页面 = 原件整窗：`extends FguiPage`，子类只写 `_bind()`（填字/挂回调/切页签），**不写坐标、不手绘控件**。
+- 点击**只能**走 `on(path, cb)`（内部走 FGUI 自己的 click）；**禁止**用 `Control.gui_input`——原件里一整屏的容器会把原生输入吃掉。回调存 meta、信号只接一次（页面会先 `ensure_built()` 再 `bind_with()`，`_bind()` 跑两遍，焊死旧回调会「关错页」）。
+- 建页时 `_normalize_touch()` 已把除 `FGUIButton` 外的对象全部设为 `touchable=false`；需要点的子件由 `on()` 打开。原件的「点空白关闭」整屏热区（如 `btnCloseSkillDesc`）在对应弹层没打开时必须显式 `touchable=false`，否则整页点不动。
+- 子件名是驼峰：`FguiPage.find()` 认 snake/camel 两种；`FGUIComponent.get_child()` 不转，别直接用。下拉框 `FGUIComboBox` 的显示文字来自 `items[selected]`，不是 `title`。
+- 新增 `class_name` 后要手工往 `.godot/global_script_class_cache.cfg` 追加一条，否则 headless 报 `Could not find base class`。
+- 页面按 `docs/页面清单.md` 签收（原件整窗 + 只绑数据 + 出图对照差异 ≤2）；未签收的入口一律挂「敬请期待」，禁止手搓假页面。
+
 ### 数据与配置
 
 - 新系统 = `SYSTEM_LIST` 一条（key/script/cfg_var/cfg）+ var 声明；实例化、存读档、启动校验全吃这张表，不要再手写第二份数组。

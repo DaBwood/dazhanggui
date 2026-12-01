@@ -520,9 +520,35 @@ func _read_pixel_hit_tests(buffer: FGUIByteBuffer, index_table_pos: int) -> void
 
 
 func _load_texture(path: String) -> Texture2D:
+	# 项目内图集（res://assets/fgui/）优先直接读字节解码：
+	# 按页取包时图集是刚拷进来的，编辑器还没导入（.import 缺失或 valid=false），
+	# 先 load() 会刷一串 Failed loading resource 且拿不到纹理；字节解码无需导入，拷进来即可显示。
+	if path.begins_with("res://assets/fgui/"):
+		var direct := _decode_image_file(path)
+		if direct != null:
+			return direct
 	var texture := load(path)
 	if texture is Texture2D:
 		return texture
+
+	# 项目内未被编辑器导入的图集：直接读字节解码，避免因缺少 .import 而整包贴图变白。
+	if path.begins_with("res://") or path.begins_with("user://"):
+		if FileAccess.file_exists(path):
+			var raw := FileAccess.get_file_as_bytes(path)
+			if not raw.is_empty():
+				var decoded := Image.new()
+				var decode_err := ERR_UNAVAILABLE
+				var ext := path.get_extension().to_lower()
+				if ext == "png":
+					decode_err = decoded.load_png_from_buffer(raw)
+				elif ext == "jpg" or ext == "jpeg":
+					decode_err = decoded.load_jpg_from_buffer(raw)
+				elif ext == "webp":
+					decode_err = decoded.load_webp_from_buffer(raw)
+				elif ext == "bmp":
+					decode_err = decoded.load_bmp_from_buffer(raw)
+				if decode_err == OK and not decoded.is_empty():
+					return ImageTexture.create_from_image(decoded)
 
 	if not path.begins_with("res://") and not path.begins_with("user://"):
 		var image := Image.load_from_file(path)
@@ -531,6 +557,28 @@ func _load_texture(path: String) -> Texture2D:
 
 	push_warning("FairyGUI texture not found: %s" % path)
 	return null
+
+
+func _decode_image_file(path: String) -> Texture2D:
+	if not FileAccess.file_exists(path):
+		return null
+	var raw := FileAccess.get_file_as_bytes(path)
+	if raw.is_empty():
+		return null
+	var decoded := Image.new()
+	var ext := path.get_extension().to_lower()
+	var err := ERR_UNAVAILABLE
+	if ext == "png":
+		err = decoded.load_png_from_buffer(raw)
+	elif ext == "jpg" or ext == "jpeg":
+		err = decoded.load_jpg_from_buffer(raw)
+	elif ext == "webp":
+		err = decoded.load_webp_from_buffer(raw)
+	elif ext == "bmp":
+		err = decoded.load_bmp_from_buffer(raw)
+	if err != OK or decoded.is_empty():
+		return null
+	return ImageTexture.create_from_image(decoded)
 
 
 func _load_audio(path: String) -> AudioStream:

@@ -204,7 +204,9 @@ func _create_base_popup(title_text: String, popup_size: Vector2, _pos: Vector2 =
 	c.add_child(mask)
 	# 【修】anchors 预设在不吃布局的父节点上会退化成 0 尺寸，显式铺满视口
 	mask.position = Vector2.ZERO
-	mask.size = c.get_viewport_rect().size
+	# 用 set_deferred：直接赋 size 会触发 "Nodes with non-equal opposite anchors will have
+	# their size overridden after _ready()" 警告（一局刷 24 条，m04555）
+	mask.set_deferred("size", c.get_viewport_rect().size)
 
 	# 【改】第七章滚动批次（2026-11-04）：窗根用自定义 Container（自绘窗框 + 自己算内容矩形 + 内容超高上下滚），
 	#  PanelContainer 做不到固定高度（它的下限含内容最小尺寸，见 PopupScrollPanel 类注释）
@@ -265,8 +267,11 @@ func _create_base_popup(title_text: String, popup_size: Vector2, _pos: Vector2 =
 		sb_btn_p.bg_color = Color("#3d8450")
 		sb_btn_p.set_corner_radius_all(8)
 		var sb_btn_d := StyleBoxFlat.new()
-		sb_btn_d.bg_color = Color("#a9b5aa")
+		# 【改】2026-11-04 第七章后续：置灰钮原 #a9b5aa 冷灰绿 + 近白字，在羊皮纸上几乎读不出 → 暖灰底 + 深棕字
+		sb_btn_d.bg_color = Color("#cbbfa6")
 		sb_btn_d.set_corner_radius_all(8)
+		sb_btn_d.set_border_width_all(1)
+		sb_btn_d.border_color = Color("#ac9f86")
 		btn_theme.set_stylebox("normal", "Button", sb_btn_n)
 		btn_theme.set_stylebox("hover", "Button", sb_btn_h)
 		btn_theme.set_stylebox("pressed", "Button", sb_btn_p)
@@ -279,7 +284,17 @@ func _create_base_popup(title_text: String, popup_size: Vector2, _pos: Vector2 =
 		btn_theme.set_color("font_color", "Button", Color("#ffffff"))
 		btn_theme.set_color("font_hover_color", "Button", Color("#ffffff"))
 		btn_theme.set_color("font_pressed_color", "Button", Color("#e8f5ec"))
-		btn_theme.set_color("font_disabled_color", "Button", Color("#f0f0f0"))
+		btn_theme.set_color("font_disabled_color", "Button", Color("#6b5236"))
+		# 【新增】2026-11-04：CheckBox（十连勾选）会从 Button 继承绿底四态，看着像颗绿药丸 →
+		#   单独给它空底板 + 深棕字（勾选框图标仍由主题绘制），各技能行版式统一
+		var sb_empty := StyleBoxEmpty.new()
+		for st in ["normal", "hover", "pressed", "disabled", "focus"]:
+			btn_theme.set_stylebox(st, "CheckBox", sb_empty)
+		btn_theme.set_color("font_color", "CheckBox", Color("#3a2613"))
+		btn_theme.set_color("font_hover_color", "CheckBox", Color("#3a2613"))
+		btn_theme.set_color("font_pressed_color", "CheckBox", Color("#3a2613"))
+		btn_theme.set_color("font_disabled_color", "CheckBox", Color("#8a7355"))
+		btn_theme.set_font_size("font_size", "CheckBox", 14)
 		panel.theme = btn_theme
 	else:
 		var style = StyleBoxFlat.new()
@@ -469,6 +484,36 @@ func _adapt_popup_contrast(panel: Control):
 		var mn = minf(col.r, minf(col.g, col.b))
 		if (mx + mn) * 0.5 > 0.45 and (mx - mn) < 0.35 * mx:
 			lbl.add_theme_color_override("font_color", Color("#5a3d26"))
+		else:
+			var mapped := _paper_font_color(col)
+			if mapped != col:
+				lbl.add_theme_color_override("font_color", mapped)
+	# 【新增】2026-11-04：按钮字色同理——置灰钮 #a9b5aa 底上的近白字几乎看不见，荧光绿/红消耗字也发虚
+	for btn in panel.find_children("*", "BaseButton", true, false):
+		if btn is CheckBox or btn is CheckButton:
+			continue
+		var fc = btn.get_theme_color("font_color")
+		var fc2 := _paper_font_color(fc)
+		if fc2 != fc:
+			btn.add_theme_color_override("font_color", fc2)
+		var dc = btn.get_theme_color("font_disabled_color")
+		var dc2 := _paper_font_color(dc)
+		if dc2 == dc and dc.r > 0.85 and dc.g > 0.85 and dc.b > 0.85:
+			dc2 = Color("#4a3b2a")   # 近白 → 深棕（纸面/置灰底通用）
+		if dc2 != dc:
+			btn.add_theme_color_override("font_disabled_color", dc2)
+
+
+# 【新增】2026-11-04：深底时代留下的高饱和字色在羊皮纸上不可读 → 归一成纸面深色系。
+#   亮金 #ffd700 → 深金 #8a5b16；荧光绿 #7ee787 → PAPER_OK；荧光红 #ff6666 → PAPER_BAD；其余原样返回。
+func _paper_font_color(col: Color) -> Color:
+	if col.r > 0.90 and col.g > 0.70 and col.b < 0.42:
+		return Color("#8a5b16")
+	if col.g > 0.78 and col.r < 0.62 and col.b < 0.62:
+		return PAPER_OK
+	if col.r > 0.85 and col.g < 0.55 and col.b < 0.55:
+		return PAPER_BAD
+	return col
 
 # 【新增】弹窗皮肤批次（2026-10-17 用户拍板）：装饰版弹窗内全部 ScrollContainer 禁横滚（防内容超宽出横滚条；动态后建的列表需调用方自行禁）
 # 【改】第七章滚动批次（2026-11-04 用户拍板「滚动条一律隐藏」）：竖滚条也改 SHOW_NEVER——

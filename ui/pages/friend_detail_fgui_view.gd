@@ -59,16 +59,12 @@ func _input(event: InputEvent) -> void:
 	var mb := event as InputEventMouseButton
 	if mb == null or mb.button_index != MOUSE_BUTTON_LEFT or not mb.pressed:
 		return
-	# 事件坐标是「窗口像素」，按钮矩形是「设计坐标」，中间隔着拉伸变换：
-	# 先反算回画布坐标，再进 _root 的空间。
-	var vp := get_viewport()
+	# 【修 2026-11-04】事件坐标**已经是画布（视口逻辑）坐标**：Godot 4 在 Window::_window_input
+	#   里就按 stretch 变换把窗口像素换算过了（实测 win=432×768 / vp=600×1067 时，
+	#   窗口像素 (42,547) 送进 _input 变成 (58.4,760.4)）。
+	#   旧代码又乘了一次 win/vp（0.72）→ 点「游玩」被算到 y≈547，正好落进「技能」矩形，
+	#   于是点游玩/美名/换装全都打开技能页。这里直接用 mb.position，不要再缩放。
 	var canvas_pos: Vector2 = mb.position
-	if vp != null:
-		# 事件给的是窗口像素，视口可能被 stretch 缩放过：用 视口尺寸/窗口尺寸 换算回来
-		var win_size: Vector2 = Vector2(get_window().size)
-		var vp_size: Vector2 = vp.get_visible_rect().size
-		if win_size.x > 0.0 and win_size.y > 0.0:
-			canvas_pos = mb.position * (win_size / vp_size)
 	if _root == null:
 		return
 	for key2 in _tab_rects.keys():

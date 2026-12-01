@@ -12,6 +12,11 @@ extends RefCounted
 #   res://assets/portraits/friends_cos/{friend_id}_{cos_id}.png 挚友服装立绘（预留）
 #   res://assets/portraits/heroes_cos/{hero_id}_{cos_id}.png    门客服装立绘（预留）
 const PORTRAIT_DIR_FRIENDS := "res://assets/portraits/friends/"
+# 【新增 2026-11-04】技能/职业图标：职业图标 256×256（带金环，原作用在店铺技能格），
+# 技能图标 119×119（原件 BeautySkill 图集抠出来的圆形技能图，自带金环+圆形底）
+const CAREER_ICON_DIR := "res://assets/common/"
+const SKILL_ICON_DIR := "res://assets/skills_beauty/"
+const CAREER_ICON_FILES := {"士": "career_shi", "农": "career_nong", "工": "career_gong", "商": "career_shang", "侠": "career_xia"}
 
 var c      # game_controller 根脚本引用
 var data   # GameData 数据中枢引用
@@ -476,10 +481,20 @@ func show_friend_detail(friend_id: String):
 		_friend_detail_fgui.visible = true
 
 func _on_detail_tab(key: String) -> void:
-	if key == "looks":
-		_show_friend_looks()
-		return
-	c._show_success_popup("该功能后续版本开放", 0.0, "warn")
+	# 2026-11-04：左侧四功能（技能/美名/游玩/换装）接入既有实现，不再弹「后续版本开放」
+	match key:
+		"looks":
+			_show_friend_looks()
+		"skill":
+			_show_skill_popup()
+		"fame":
+			_show_title_popup()
+		"play":
+			_show_play_popup()
+		"cos":
+			_on_open_costume_popup()
+		_:
+			c._show_success_popup("该功能后续版本开放", 0.0, "warn")
 
 
 func _show_friend_looks() -> void:
@@ -698,6 +713,10 @@ func _refresh_skill_popup():
 		_build_shop_tab(body, fid)
 	else:
 		_build_hero_tab(body, fid)
+	# 【新增】2026-11-04：切页签/升级是「弹窗建好之后」重建内容，工厂那趟字色归一跑不到这些新建控件，
+	#   这里补一次（亮金→深金、荧光红绿→纸面深色），否则新页签的字在羊皮纸上发虚
+	if popup is Control:
+		c.ui_helpers._adapt_popup_contrast(popup)
 
 # 商铺页签：挚友名 + 五职业加成总览（Σ已解锁店铺技能） + 店铺技能网格
 func _build_shop_tab(body: VBoxContainer, fid: String):
@@ -717,17 +736,25 @@ func _build_shop_tab(body: VBoxContainer, fid: String):
 		totals[f.shop_skills[i].category] += f.shop_skills[i].bonus
 	var overview = HBoxContainer.new()
 	overview.alignment = BoxContainer.ALIGNMENT_CENTER
-	overview.add_theme_constant_override("separation", 14)
+	overview.add_theme_constant_override("separation", 6)   # 第七章：484 净宽下五职业要排得下
 	body.add_child(overview)
 	for cat in ["士", "农", "工", "商", "侠"]:
-		var item = HBoxContainer.new()
-		item.add_theme_constant_override("separation", 4)
-		var dot = ColorRect.new()
-		dot.custom_minimum_size = Vector2(14, 14)
-		dot.color = _get_category_color(cat)
-		item.add_child(dot)
+		# 【改 2026-11-04】色点 → 职业图标（原件 career_*.png，256×256 带金环）
+		var item = VBoxContainer.new()
+		item.add_theme_constant_override("separation", 0)
+		var ci := TextureRect.new()
+		ci.custom_minimum_size = Vector2(30, 30)
+		ci.size_flags_horizontal = Control.SIZE_SHRINK_CENTER
+		ci.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
+		ci.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_CENTERED
+		var cpath := _career_icon_path(cat)
+		if ResourceLoader.exists(cpath):
+			ci.texture = load(cpath) as Texture2D
+		item.add_child(ci)
 		var lbl = Label.new()
 		lbl.text = "%s +%.0f%%" % [cat, totals[cat] * 100]
+		lbl.add_theme_font_size_override("font_size", 13)   # 第七章：统一缩到 484 能放下
+		lbl.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 		item.add_child(lbl)
 		overview.add_child(item)
 
@@ -738,30 +765,71 @@ func _build_shop_tab(body: VBoxContainer, fid: String):
 	shop_title.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	body.add_child(shop_title)
 
+	if max_slots <= 0:
+		# 2026-11-04：友好度不够时槽位是 0，原来会留一大片空白 → 直说怎么解锁
+		var empty_lbl = Label.new()
+		empty_lbl.text = "友好度每满 200 点解锁 1 个店铺技能槽\n当前友好 %s，尚无可用槽位" % c.format_number(int(f.friendly))
+		empty_lbl.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+		empty_lbl.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+		empty_lbl.add_theme_color_override("font_color", UiHelpers.PAPER_TEXT_SUB)
+		body.add_child(empty_lbl)
+		return
+
+	# 【改 2026-11-04】店铺技能格按原作改成「职业圆形图标 + 加成%」（4 列），点格进详情
 	var shop_scroll = ScrollContainer.new()
-	shop_scroll.custom_minimum_size = Vector2(0, 320)
+	shop_scroll.custom_minimum_size = Vector2(0, 300)
 	shop_scroll.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	shop_scroll.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
+	shop_scroll.vertical_scroll_mode = ScrollContainer.SCROLL_MODE_SHOW_NEVER
 	body.add_child(shop_scroll)
 	var shop_grid = GridContainer.new()
-	shop_grid.columns = 5
+	shop_grid.columns = 4
 	shop_grid.add_theme_constant_override("h_separation", 8)
-	shop_grid.add_theme_constant_override("v_separation", 6)
+	shop_grid.add_theme_constant_override("v_separation", 4)
 	shop_grid.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	shop_scroll.add_child(shop_grid)
-	for i in range(400):
-		var btn = Button.new()
-		btn.custom_minimum_size = Vector2(0, 32)
-		btn.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-		# 【修】手机端：按钮默认 STOP 拦截触摸滚动，改 PASS 让滑动穿透到 ScrollContainer
-		btn.mouse_filter = Control.MOUSE_FILTER_PASS
-		if i < max_slots and i < f.shop_skills.size():
-			var skill = f.shop_skills[i]
-			btn.text = "%s +%.0f%%" % [skill.category, skill.bonus * 100]
-			btn.disabled = skill.bonus >= 0.299
-			btn.pressed.connect(_on_shop_skill_clicked.bind(i))
-		else:
-			btn.visible = false
-		shop_grid.add_child(btn)
+	var cell_count: int = min(max_slots, f.shop_skills.size())
+	for i in range(cell_count):
+		shop_grid.add_child(_build_shop_skill_cell(i, f.shop_skills[i]))
+
+# 店铺技能格：圆形职业图标 + 加成百分比（点格 → 刷新详情弹窗）
+func _build_shop_skill_cell(idx: int, skill: Dictionary) -> Button:
+	var cat := str(skill.get("category", "士"))
+	var bonus := float(skill.get("bonus", 0.0))
+	var cell := Button.new()
+	cell.name = "ShopSkillCell_%d" % idx
+	cell.custom_minimum_size = Vector2(112, 86)
+	cell.mouse_filter = Control.MOUSE_FILTER_PASS   # 【修】手机端：让滑动穿透到 ScrollContainer
+	var empty := StyleBoxEmpty.new()
+	for st in ["normal", "hover", "pressed", "focus"]:
+		cell.add_theme_stylebox_override(st, empty)
+	var vb := VBoxContainer.new()
+	vb.set_anchors_preset(Control.PRESET_FULL_RECT)
+	vb.alignment = BoxContainer.ALIGNMENT_CENTER
+	vb.add_theme_constant_override("separation", 2)
+	vb.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	cell.add_child(vb)
+	var ci := TextureRect.new()
+	ci.custom_minimum_size = Vector2(56, 56)
+	ci.size_flags_horizontal = Control.SIZE_SHRINK_CENTER
+	ci.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
+	ci.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_CENTERED
+	var cpath := _career_icon_path(cat)
+	if ResourceLoader.exists(cpath):
+		ci.texture = load(cpath) as Texture2D
+	if bonus >= 0.299:
+		ci.self_modulate = Color(1.0, 1.0, 1.0, 0.75)   # 满值稍淡，但仍可点开看详情
+	ci.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	vb.add_child(ci)
+	var pct := Label.new()
+	pct.text = ("+%.0f%%" % (bonus * 100.0)) if bonus < 0.299 else "满 +30%"
+	pct.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	pct.add_theme_font_size_override("font_size", 13)
+	pct.add_theme_color_override("font_color", Color("#8a5b16"))
+	pct.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	vb.add_child(pct)
+	cell.pressed.connect(_on_shop_skill_clicked.bind(idx))
+	return cell
 
 # 门客页签：缘分门客横排 + 内容区 + 底部四子页签
 func _build_hero_tab(body: VBoxContainer, fid: String):
@@ -793,10 +861,8 @@ func _build_hero_tab(body: VBoxContainer, fid: String):
 		portrait.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
 		portrait.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_COVERED
 		# 缩略图优先：44x44 的框不值得解码 1254x1735 的原图（69 张原图 = 531 MB 显存）
-		var path = "res://assets/portraits/heroes_card/%s.png" % hid
-		if not ResourceLoader.exists(path):
-			path = "res://assets/portraits/heroes/%s.png" % hid
-		if ResourceLoader.exists(path):
+		var path := _hero_portrait_path(str(hid))
+		if not path.is_empty():
 			portrait.texture = load(path)
 		item.add_child(portrait)
 		var hlbl = Label.new()
@@ -854,23 +920,37 @@ func _build_hero_tab(body: VBoxContainer, fid: String):
 func _build_skill_row(parent: Control, icon_char: String, icon_color: Color, title: String,
 		effect_now: String, effect_next: String, have_text: String, cost_text: String,
 		btn_name: String, check_name: String, upgrade_callable: Callable, can_upgrade: bool,
-		have_val: int = -1, cost_val: int = 0) -> Button:
+		have_val: int = -1, cost_val: int = 0, icon_texture: Texture2D = null) -> Button:
 	var row = HBoxContainer.new()
 	row.add_theme_constant_override("separation", 8)
 	parent.add_child(row)
 
-	var icon = Panel.new()
-	icon.custom_minimum_size = Vector2(44, 44)
-	var istyle = StyleBoxFlat.new()
-	istyle.bg_color = icon_color
-	istyle.set_corner_radius_all(22)
-	icon.add_theme_stylebox_override("panel", istyle)
-	var ichar = Label.new()
-	ichar.text = icon_char
-	ichar.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-	ichar.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
-	ichar.set_anchors_preset(Control.PRESET_FULL_RECT)
-	icon.add_child(ichar)
+	# 【改 2026-11-04 二版】行首图标：门客技能=缘分门客头像（用户口径），才艺技能=原件技能图；
+	#   都没有才回落到旧的「彩色圆 + 单字」
+	var icon: Control
+	if icon_texture != null:
+		var icon_img := TextureRect.new()
+		icon_img.custom_minimum_size = Vector2(52, 52)
+		icon_img.size_flags_vertical = Control.SIZE_SHRINK_CENTER   # 行高被文本撑高时别拉成椭圆
+		icon_img.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
+		icon_img.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_COVERED
+		icon_img.texture = icon_texture
+		icon = icon_img
+	else:
+		var ring := Panel.new()
+		ring.custom_minimum_size = Vector2(44, 44)
+		ring.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+		var istyle = StyleBoxFlat.new()
+		istyle.bg_color = icon_color
+		istyle.set_corner_radius_all(22)
+		ring.add_theme_stylebox_override("panel", istyle)
+		var ichar = Label.new()
+		ichar.text = icon_char
+		ichar.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+		ichar.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
+		ichar.set_anchors_preset(Control.PRESET_FULL_RECT)
+		ring.add_child(ichar)
+		icon = ring
 	row.add_child(icon)
 
 	var mid = VBoxContainer.new()
@@ -879,14 +959,16 @@ func _build_skill_row(parent: Control, icon_char: String, icon_color: Color, tit
 	row.add_child(mid)
 	var t = Label.new()
 	t.text = title
-	t.add_theme_color_override("font_color", Color("#ffd700"))
+	t.add_theme_color_override("font_color", Color("#8a5b16"))   # 第七章：羊皮纸上亮金看不清，用深金
 	mid.add_child(t)
 	var e1 = Label.new()
 	e1.text = effect_now
+	e1.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART   # 第七章：484 净宽，长文案换行别把右侧「十连」顶出窗
 	mid.add_child(e1)
 	var e2 = Label.new()
 	e2.text = effect_next
 	e2.add_theme_font_size_override("font_size", 12)
+	e2.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	mid.add_child(e2)
 
 	var right = VBoxContainer.new()
@@ -920,6 +1002,9 @@ func _build_skill_row(parent: Control, icon_char: String, icon_color: Color, tit
 # 门客技能子页签：天生丽质 + 花开富贵（消耗缘分，升级逻辑不变）
 func _build_menke_skills(content: VBoxContainer, fid: String):
 	var f = data.friends[fid]
+	# 行首图标=技能图标（60000 天生丽质 / 60001 花开富贵）；门客头像只用于顶部缘分门客那排
+	var face0: Texture2D = _skill_icon_texture("60000")
+	var face1: Texture2D = _skill_icon_texture("60001")
 	# 天生丽质
 	var lv = f.fixed_skill_level
 	var bonus = lv * (100 + 10 * (lv - 1))
@@ -927,19 +1012,19 @@ func _build_menke_skills(content: VBoxContainer, fid: String):
 	_build_skill_row(content, "丽", Color("#e060a0"), "天生丽质%d级" % lv,
 		"缘分门客赚钱+%s" % c.format_number(bonus),
 		"（下级+%s）" % c.format_number(next_bonus),
-		c.format_number(f.bond), str((lv + 1) * 100),
+		c.format_number(f.bond), str((int(lv) + 1) * 100),
 		"FixedUpgradeBtn", "FixedBatchCheck",
 		_on_skill_upgrade_in_popup.bind(true), f.bond >= (lv + 1) * 100,
-		int(f.bond), (lv + 1) * 100)
+		int(f.bond), (lv + 1) * 100, face0)
 	# 花开富贵
 	var plv = f.percent_skill_level
 	_build_skill_row(content, "贵", Color("#d04040"), "花开富贵%d级" % plv,
 		"缘分门客赚钱+%d%%" % (plv * 5),
 		"（下级+%d%%）" % ((plv + 1) * 5),
-		c.format_number(f.bond), str((plv + 1) * 100),
+		c.format_number(f.bond), str((int(plv) + 1) * 100),
 		"PercentUpgradeBtn", "PercentBatchCheck",
 		_on_skill_upgrade_in_popup.bind(false), f.bond >= (plv + 1) * 100,
-		int(f.bond), (plv + 1) * 100)
+		int(f.bond), (plv + 1) * 100, face1)
 
 # 才艺技能子页签：多才多艺（固定赚钱） + 超群绝伦（资质），消耗酒肆才艺经验
 func _build_caiyi_skills(content: VBoxContainer, fid: String):
@@ -955,7 +1040,7 @@ func _build_caiyi_skills(content: VBoxContainer, fid: String):
 		c.format_number(pool), c.format_number(cost),
 		"DuoUpgradeBtn", "DuoBatchCheck",
 		_on_caiyi_skill_upgrade.bind("duocai"), pool >= cost,
-		pool, cost)
+		pool, cost, _skill_icon_texture("60002"))
 	# 超群绝伦：每级缘分门客资质 +1，单次消耗 5000+15×当前等级 才艺经验
 	var alv = fs.get_caiyi_skill_level(fid, "chaoqun")
 	var again = int(fs.CAIYI_SKILLS["chaoqun"]["value_per_level"])
@@ -966,7 +1051,7 @@ func _build_caiyi_skills(content: VBoxContainer, fid: String):
 		c.format_number(pool), c.format_number(acost),
 		"ChaoUpgradeBtn", "ChaoBatchCheck",
 		_on_caiyi_skill_upgrade.bind("chaoqun"), pool >= acost,
-		pool, acost)
+		pool, acost, _skill_icon_texture("60003"))
 
 # 【新增】才艺技能升级：十连勾选=最多连升10级，才艺经验不足则升剩余级数
 func _on_caiyi_skill_upgrade(skill_key: String):
@@ -1004,7 +1089,7 @@ func _build_fanghua_skills(content: VBoxContainer, fid: String):
 	var head = Label.new()
 	head.text = "芳华消耗：%s（拥有 %s）" % [flower_name, c.format_number(have)]
 	head.add_theme_font_size_override("font_size", 12)
-	head.add_theme_color_override("font_color", Color("#c8a2d8"))
+	head.add_theme_color_override("font_color", UiHelpers.PAPER_TEXT_SUB)   # 第七章：淡紫在羊皮纸上发虚
 	content.add_child(head)
 	# 上排：9 技能滑动按钮排（ScrollContainer 只包按钮排，横向滑动不影响下方详情区；照 hero_page 第35节）
 	var hscroll := ScrollContainer.new()
@@ -1022,27 +1107,30 @@ func _build_fanghua_skills(content: VBoxContainer, fid: String):
 	for i in range(fs.FANGHUA_SKILLS.size()):
 		var info: Dictionary = fs.FANGHUA_SKILLS[i]
 		btn_row.add_child(_build_fanghua_btn(str(info.name), fs.get_fanghua_level(fid, i), i == sel,
-			_on_fanghua_sel.bind(i)))
+			_on_fanghua_sel.bind(i), _fanghua_icon_texture(i)))
 	# 下方：选中技能详情区
 	_build_fanghua_detail(content, fid, sel)
 
-# 芳华技能按钮：矩形，上=技能名，下=等级；选中蓝框（照 hero_page._build_skill_button 版式）
-func _build_fanghua_btn(sname: String, lv: int, is_sel: bool, on_click: Callable) -> Button:
+# 芳华技能按钮：竖排（图标 / 技能名 / 等级）；选中绿框（照 hero_page._build_skill_button 版式）
+# 【改 2026-11-04】加档位图标：assets/skills_beauty/704003..704011（用户口径「大概映射一下就好」）
+func _build_fanghua_btn(sname: String, lv: int, is_sel: bool, on_click: Callable,
+		icon_texture: Texture2D = null) -> Button:
 	var btn := Button.new()
-	btn.custom_minimum_size = Vector2(100, 58)
+	btn.custom_minimum_size = Vector2(100, 86)
 	btn.mouse_filter = Control.MOUSE_FILTER_PASS   # 穿透触摸滑动
+	# 第七章：暗紫卡片在羊皮纸窗里像块补丁，改纸面按钮（选中=绿框）
 	var style := StyleBoxFlat.new()
-	style.bg_color = Color("#2c2844")
+	style.bg_color = UiHelpers.PAPER_CARD_BG
 	style.set_corner_radius_all(4)
 	if is_sel:
-		style.border_color = Color("#5aa9e6")
+		style.border_color = UiHelpers.PAPER_OK
 		style.set_border_width_all(2)
 	else:
-		style.border_color = Color("#4a4468")
+		style.border_color = UiHelpers.PAPER_CARD_LINE
 		style.set_border_width_all(1)
 	btn.add_theme_stylebox_override("normal", style)
 	var hover: StyleBoxFlat = style.duplicate()
-	hover.bg_color = Color("#38325a")
+	hover.bg_color = Color("#e2d3b6")
 	btn.add_theme_stylebox_override("hover", hover)
 	btn.add_theme_stylebox_override("pressed", style)
 	var vb := VBoxContainer.new()
@@ -1050,6 +1138,14 @@ func _build_fanghua_btn(sname: String, lv: int, is_sel: bool, on_click: Callable
 	vb.alignment = BoxContainer.ALIGNMENT_CENTER
 	vb.add_theme_constant_override("separation", 2)
 	btn.add_child(vb)
+	if icon_texture != null:
+		var icon_img := TextureRect.new()
+		icon_img.custom_minimum_size = Vector2(40, 40)
+		icon_img.size_flags_horizontal = Control.SIZE_SHRINK_CENTER
+		icon_img.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
+		icon_img.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_CENTERED
+		icon_img.texture = icon_texture
+		vb.add_child(icon_img)
 	var name_lbl := Label.new()
 	name_lbl.text = sname
 	name_lbl.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
@@ -1060,7 +1156,9 @@ func _build_fanghua_btn(sname: String, lv: int, is_sel: bool, on_click: Callable
 	lv_lbl.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	lv_lbl.add_theme_font_size_override("font_size", 11)
 	if lv > 0:
-		lv_lbl.add_theme_color_override("font_color", Color("#ffd700"))   # 有等级=金字
+		lv_lbl.add_theme_color_override("font_color", Color("#8a5b16"))   # 有等级=深金字（羊皮纸可读）
+	else:
+		lv_lbl.add_theme_color_override("font_color", UiHelpers.PAPER_TEXT_SUB)
 	vb.add_child(lv_lbl)
 	btn.pressed.connect(on_click)
 	return btn
@@ -1092,10 +1190,11 @@ func _build_fanghua_detail(content: VBoxContainer, fid: String, idx: int):
 	content.add_child(detail_wrap)
 	var bg := Panel.new()
 	bg.set_anchors_preset(Control.PRESET_FULL_RECT)
+	# 第七章：深紫卡 → 纸面卡（与 ui_helpers.popup_card 同色系）
 	var bgstyle := StyleBoxFlat.new()
-	bgstyle.bg_color = Color("#232035")
+	bgstyle.bg_color = UiHelpers.PAPER_CARD_BG
 	bgstyle.set_corner_radius_all(6)
-	bgstyle.border_color = Color("#4a4468")
+	bgstyle.border_color = UiHelpers.PAPER_CARD_LINE
 	bgstyle.set_border_width_all(1)
 	bg.add_theme_stylebox_override("panel", bgstyle)
 	detail_wrap.add_child(bg)
@@ -1107,26 +1206,38 @@ func _build_fanghua_detail(content: VBoxContainer, fid: String, idx: int):
 	row.offset_bottom = -6
 	row.add_theme_constant_override("separation", 12)
 	detail_wrap.add_child(row)
+	# 详情左侧档位图标（与上排按钮同一张图，方便对上号）
+	var ficon_tex := _fanghua_icon_texture(idx)
+	if ficon_tex != null:
+		var ficon := TextureRect.new()
+		ficon.custom_minimum_size = Vector2(52, 52)
+		ficon.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+		ficon.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
+		ficon.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_CENTERED
+		ficon.texture = ficon_tex
+		row.add_child(ficon)
 	var mid := VBoxContainer.new()
 	mid.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	mid.add_theme_constant_override("separation", 2)
 	row.add_child(mid)
 	var t := Label.new()
 	t.text = "%s  %d级" % [str(info.name), lv]
-	t.add_theme_color_override("font_color", Color("#ffd700"))
+	t.add_theme_color_override("font_color", Color("#8a5b16"))
 	mid.add_child(t)
 	var e1 := Label.new()
 	e1.text = now_txt
+	e1.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	mid.add_child(e1)
 	var e2 := Label.new()
 	e2.text = "（%s）" % next_txt
 	e2.add_theme_font_size_override("font_size", 12)
+	e2.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	mid.add_child(e2)
 	if not st.unlocked:
 		var lock := Label.new()
 		lock.text = str(st.reason)
 		lock.add_theme_font_size_override("font_size", 12)
-		lock.add_theme_color_override("font_color", Color("#e74c3c"))
+		lock.add_theme_color_override("font_color", UiHelpers.PAPER_BAD)
 		mid.add_child(lock)
 	# 右侧：拥有/消耗 + 升级按钮 + 十连勾选（未解锁=按钮禁用，消耗位显示解锁条件）
 	var right := VBoxContainer.new()
@@ -1219,72 +1330,177 @@ func _on_skill_upgrade_in_popup(is_fixed: bool):
 #  打开即报错；FRIEND_TITLES 真实字段是 .title/.req/.quality/.income，
 #  美名实际作用 = 决定领养徒弟的品质与赚速基础（见 GameData._create_apprentice）
 func _show_title_popup():
-	# 【修复】弹窗实际挂在控制器根节点（末尾 c.add_child），守卫必须查 c 根，
-	#  否则重复点击会叠多个弹窗
+	# 【重写 2026-11-04】按原作「美名」页版式做：双印章（当前 → 下一级）/ 徒弟品质 / 美名效果卡 /
+	#  晋升条件（友好度·才华值·结识挚友）/ 晋升按钮。数据仍走 FRIEND_TITLES + 手动晋升制，
+	#  口径不变（友好度、才华值同时达 req 才可晋升；语音系统本地没有，不做假按钮）。
 	if c.has_node("TitlePopup"): return
 	var fid = current_friend_id
 	if fid == "" or not data.friends.has(fid): return
 	var f = data.friends[fid]
 	var titles = data.FRIEND_TITLES
 	var idx = data.get_friend_title_index(fid)
+	var has_next: bool = idx < titles.size() - 1
+	var cur_title: String = str(titles[idx].title) if idx >= 0 else "无"
+	var cur_quality: String = str(titles[idx].quality) if idx >= 0 else "—"
+	var cur_income: int = int(titles[idx].income) if idx >= 0 else 0
+	var next_title: String = str(titles[idx + 1].title) if has_next else ""
+	var next_quality: String = str(titles[idx + 1].quality) if has_next else ""
+	var next_req: int = int(titles[idx + 1].req) if has_next else 0
+	var next_income: int = int(titles[idx + 1].income) if has_next else 0
 
-	var panel = c._create_base_popup("美名一览", Vector2(420, 340), Vector2(366, 140))
+	var panel = c._create_base_popup("美名", Vector2(560, 600), Vector2(316, 214))
 	panel.name = "TitlePopup"
 	var vbox = panel.get_child(0)
 
-	# 当前美名
-	var cur_lbl = Label.new()
-	cur_lbl.text = "当前美名：%s" % (titles[idx].title if idx >= 0 else "无")
-	cur_lbl.add_theme_font_size_override("font_size", 18)
-	cur_lbl.add_theme_color_override("font_color", Color("#ffd700"))
-	cur_lbl.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-	vbox.add_child(cur_lbl)
+	# ---- 印章行：当前美名 → 下一级美名（竖排白字红印，原作是竖印章） ----
+	var stamp_row := HBoxContainer.new()
+	stamp_row.alignment = BoxContainer.ALIGNMENT_CENTER
+	stamp_row.add_theme_constant_override("separation", 20)
+	vbox.add_child(stamp_row)
+	stamp_row.add_child(_build_title_stamp(cur_title, true))
+	if has_next:
+		var arrow := Label.new()
+		arrow.text = "→"
+		arrow.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
+		arrow.add_theme_font_size_override("font_size", 26)
+		arrow.add_theme_color_override("font_color", Color("#8a5b16"))
+		stamp_row.add_child(arrow)
+		stamp_row.add_child(_build_title_stamp(next_title, false))
 
-	# 当前效果（徒弟品质 + 赚速基础）
-	if idx >= 0:
-		var eff_lbl = Label.new()
-		eff_lbl.text = "效果：徒弟品质【%s】，赚速基础 %s" % [titles[idx].quality, c.format_number(titles[idx].income)]
-		eff_lbl.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-		vbox.add_child(eff_lbl)
+	# ---- 徒弟品质：当前 → 下一级 ----
+	var q_row := HBoxContainer.new()
+	q_row.alignment = BoxContainer.ALIGNMENT_CENTER
+	q_row.add_theme_constant_override("separation", 8)
+	vbox.add_child(q_row)
+	var q_key := Label.new()
+	q_key.text = "徒弟品质"
+	q_key.add_theme_font_size_override("font_size", 14)
+	q_key.add_theme_color_override("font_color", UiHelpers.PAPER_TEXT_SUB)
+	q_row.add_child(q_key)
+	var q_cur := Label.new()
+	q_cur.text = cur_quality
+	q_cur.add_theme_font_size_override("font_size", 17)
+	q_cur.add_theme_color_override("font_color", UiHelpers.PAPER_TEXT)
+	q_row.add_child(q_cur)
+	if has_next:
+		var q_arrow := Label.new()
+		q_arrow.text = "→"
+		q_arrow.add_theme_font_size_override("font_size", 16)
+		q_arrow.add_theme_color_override("font_color", Color("#8a5b16"))
+		q_row.add_child(q_arrow)
+		var q_next := Label.new()
+		q_next.text = next_quality
+		q_next.add_theme_font_size_override("font_size", 17)
+		q_next.add_theme_color_override("font_color", UiHelpers.PAPER_OK)
+		q_row.add_child(q_next)
 
-	# 下一级条件（友好/才华需同时达标）
-	if idx < titles.size() - 1:
-		var next_t = titles[idx + 1]
-		var next_lbl = Label.new()
-		next_lbl.text = "下一级【%s】：" % next_t.title
-		next_lbl.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-		vbox.add_child(next_lbl)
-		# 【改】批次②③④-B8：走新消耗范式 _add_cost_row（名字不变色，数字（拥有/需要）红绿着色，B5 拆行口径保留）
-		var req_f: HBoxContainer = c._add_cost_row(vbox, "友好", int(f.friendly), int(next_t.req))
-		req_f.alignment = BoxContainer.ALIGNMENT_CENTER
-		var req_t: HBoxContainer = c._add_cost_row(vbox, "才华", int(f.talent), int(next_t.req))
-		req_t.alignment = BoxContainer.ALIGNMENT_CENTER
+	# ---- 美名效果卡（纸面卡组件，与全项目弹窗一致） ----
+	var card: VBoxContainer = c.ui_helpers.popup_card(vbox)
+	var eff_key := Label.new()
+	eff_key.text = "美名效果"
+	eff_key.add_theme_font_size_override("font_size", 13)
+	eff_key.add_theme_color_override("font_color", UiHelpers.PAPER_TEXT_SUB)
+	card.add_child(eff_key)
+	var eff_now := Label.new()
+	eff_now.text = "徒弟成年赚速 +%s" % c.format_number(cur_income)
+	eff_now.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	eff_now.add_theme_color_override("font_color", UiHelpers.PAPER_TEXT)
+	card.add_child(eff_now)
+	if has_next:
+		var eff_next := Label.new()
+		eff_next.text = "下级 +%s（品质 %s）" % [c.format_number(next_income), next_quality]
+		eff_next.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+		eff_next.add_theme_font_size_override("font_size", 13)
+		eff_next.add_theme_color_override("font_color", UiHelpers.PAPER_TEXT_SUB)
+		card.add_child(eff_next)
+
+	# ---- 晋升条件：友好度 / 才华值 达标判定 + 结识挚友（信息行，不做门槛） ----
+	var sec: VBoxContainer = c.ui_helpers.popup_section(vbox, "晋升条件")
+	if has_next:
+		# 用原始数字（6万/5万 这种压缩写法在这里会读成「已超支」，原作也是原始数值）
+		_add_title_req_row(sec, "友好度", int(f.friendly), next_req)
+		_add_title_req_row(sec, "才华值", int(f.talent), next_req)
 	else:
-		var max_lbl = Label.new()
+		var max_lbl := Label.new()
 		max_lbl.text = "已达最高美名"
 		max_lbl.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-		vbox.add_child(max_lbl)
+		max_lbl.add_theme_color_override("font_color", UiHelpers.PAPER_OK)
+		sec.add_child(max_lbl)
+	var bond_lbl := Label.new()
+	bond_lbl.text = "结识挚友：%d 位" % data.friends.size()
+	bond_lbl.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	bond_lbl.add_theme_font_size_override("font_size", 13)
+	bond_lbl.add_theme_color_override("font_color", UiHelpers.PAPER_TEXT_SUB)
+	sec.add_child(bond_lbl)
 
-	# 【新增】可晋升→晋升按钮（2026-09-19 手动晋升制；满级自然无钮）
+	# ---- 晋升按钮（手动晋升制；未达标给养成长方向的提示） ----
 	var promo = data.friend_system.get_promotable_title_index(fid)
 	if promo >= 0:
-		var pbtn = Button.new()
+		var btn_row: HBoxContainer = c.ui_helpers.popup_button_row(vbox)
+		var pbtn := Button.new()
 		pbtn.name = "PromoteTitleBtn"
 		pbtn.text = "晋升【%s】" % titles[promo].title
-		# 【改】批次B13：美名晋升钮放大（默认小钮 → 120×44 主操作钮）
-		pbtn.custom_minimum_size = Vector2(120, 44)
-		pbtn.add_theme_font_size_override("font_size", 13)
+		pbtn.custom_minimum_size = Vector2(150, 44)
+		pbtn.add_theme_font_size_override("font_size", 14)
 		pbtn.pressed.connect(_on_promote_title)
-		vbox.add_child(pbtn)
-	elif idx < titles.size() - 1:
-		# 【改】手动晋升制说明（原"自动晋升"提示作废，2026-09-19）：未达标时提示养成方向
-		var tip_lbl = Label.new()
-		tip_lbl.text = "（友好、才华达标后点「晋升」按钮）"
-		tip_lbl.add_theme_color_override("font_color", Color("#888888"))
+		btn_row.add_child(pbtn)
+	elif has_next:
+		var tip_lbl := Label.new()
+		tip_lbl.text = "（友好度、才华值都达到 %s 后可晋升）" % c.format_number(next_req)
+		tip_lbl.add_theme_color_override("font_color", UiHelpers.PAPER_TEXT_SUB)
+		tip_lbl.add_theme_font_size_override("font_size", 13)
 		tip_lbl.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 		vbox.add_child(tip_lbl)
 
 	c.add_child(panel)
+
+# 美名印章：竖排单字白字红印（原作印章是竖的；本地没有印章图，自绘避免凭空加素材）
+# 美名晋升条件行：消耗范式同项目约定（名字不变色，数字「（拥有/需要）」按是否达标着色），
+#  但用原始整数而不是「万」压缩写法 —— 晋升门槛是精确值，压缩后无法判断还差多少
+func _add_title_req_row(parent: Node, prefix: String, have: int, need: int) -> void:
+	var row := HBoxContainer.new()
+	row.alignment = BoxContainer.ALIGNMENT_CENTER
+	row.add_theme_constant_override("separation", 0)
+	var prefix_lbl := Label.new()
+	prefix_lbl.text = prefix
+	prefix_lbl.add_theme_font_size_override("font_size", 14)
+	row.add_child(prefix_lbl)
+	var num_lbl := Label.new()
+	num_lbl.name = "CostNum"
+	num_lbl.text = "（%d/%d）" % [have, need]
+	num_lbl.add_theme_font_size_override("font_size", 14)
+	num_lbl.add_theme_color_override("font_color", c._cost_color(have, need))
+	row.add_child(num_lbl)
+	parent.add_child(row)
+
+func _build_title_stamp(title_text: String, is_current: bool) -> Control:
+	var stamp := Panel.new()
+	stamp.custom_minimum_size = Vector2(80, 116)
+	var sb := StyleBoxFlat.new()
+	if is_current:
+		sb.bg_color = Color("#a8352c")
+		sb.border_color = Color("#6f1f18")
+	else:
+		sb.bg_color = Color("#c2603f")
+		sb.border_color = Color("#8a3a22")
+	sb.set_border_width_all(2)
+	sb.set_corner_radius_all(6)
+	stamp.add_theme_stylebox_override("panel", sb)
+	var vb := VBoxContainer.new()
+	vb.set_anchors_preset(Control.PRESET_FULL_RECT)
+	vb.alignment = BoxContainer.ALIGNMENT_CENTER
+	vb.add_theme_constant_override("separation", 0)
+	vb.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	stamp.add_child(vb)
+	var chars: String = title_text if title_text != "" else "无"
+	for i in range(chars.length()):
+		var l := Label.new()
+		l.text = chars.substr(i, 1)
+		l.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+		l.add_theme_font_size_override("font_size", 24)
+		l.add_theme_color_override("font_color", Color("#fdf3df"))
+		vb.add_child(l)
+	return stamp
 
 # 【新增】美名手动晋升：成功后重开弹窗刷新+详情同步，失败闪红提示
 func _on_promote_title():
@@ -1397,6 +1613,36 @@ func _on_quick_gift(item_id: String):
 	c.update_all_ui()
 
 # ============ 店铺技能（不变） ============
+## 【新增 2026-11-04】职业图标路径（士/农/工/商/侠 → assets/common/career_*.png）
+func _career_icon_path(category: String) -> String:
+	return CAREER_ICON_DIR + str(CAREER_ICON_FILES.get(category, "career_shi")) + ".png"
+
+## 技能图标路径（原件 BeautySkill 图集抠图，找不到返回空串）
+func _skill_icon_path(icon_id: String) -> String:
+	var p := SKILL_ICON_DIR + icon_id + ".png"
+	return p if ResourceLoader.exists(p) else ""
+
+# 技能图直接给 Texture2D（技能行图标要的是纹理，不是路径）
+func _skill_icon_texture(icon_id: String) -> Texture2D:
+	var path := _skill_icon_path(icon_id)
+	if path == "":
+		return null
+	return load(path) as Texture2D
+
+# 门客头像路径：优先 186×308 的卡片缩略图（原图 1254×1735，52px 的框不值得解码）
+func _hero_portrait_path(hid: String) -> String:
+	var path := "res://assets/portraits/heroes_card/%s.png" % hid
+	if ResourceLoader.exists(path):
+		return path
+	path = "res://assets/portraits/heroes/%s.png" % hid
+	if ResourceLoader.exists(path):
+		return path
+	return ""
+
+# 芳华技能 9 档图标：assets/skills_beauty/704003..704011 按档位顺序对应（用户口径「大概映射一下就好」）
+func _fanghua_icon_texture(idx: int) -> Texture2D:
+	return _skill_icon_texture(str(704003 + idx))
+
 func _get_category_color(category: String) -> Color:
 	var colors = {
 		"士": Color("#4a90d9"),
@@ -1427,9 +1673,15 @@ func _show_shop_skill_detail(skill_index: int):
 	info_box.add_theme_constant_override("separation", 16)
 	vbox.add_child(info_box)
 
-	var icon = ColorRect.new()
+	# 【改 2026-11-04】详情里的纯色块 → 职业图标
+	var icon := TextureRect.new()
 	icon.custom_minimum_size = Vector2(64, 64)
-	icon.color = _get_category_color(skill.category)
+	icon.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+	icon.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
+	icon.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_CENTERED
+	var dpath := _career_icon_path(str(skill.category))
+	if ResourceLoader.exists(dpath):
+		icon.texture = load(dpath) as Texture2D
 	info_box.add_child(icon)
 
 	var info_vbox = VBoxContainer.new()

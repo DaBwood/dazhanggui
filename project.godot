@@ -15,6 +15,10 @@ run/main_scene="uid://ppwrhv7ag3ag"
 config/features=PackedStringArray("4.7", "Mobile")
 config/icon="res://icon.svg"
 
+[autoload]
+
+McpInteractionServer="*res://autoload/mcp_interaction_server.gd"
+
 [display]
 
 window/size/viewport_width=600

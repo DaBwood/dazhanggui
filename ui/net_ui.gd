@@ -11,6 +11,9 @@
 class_name NetUi
 extends RefCounted
 
+# 【新增】登录门自动进入秒数（方案 B）：0 = 关闭倒计时，必须手点「开始游戏」
+const GATE_AUTO_SECONDS := 3
+
 var c   # game_controller 根脚本（无类型，与 pages 模块一致；c.data=中枢 c.net=网络层）
 
 var _web_login_cb = null          # 【新增】Web 登录表单 JS 回调引用（JavaScriptBridge 回调是 RefCounted，必须持有否则被释放后回调失效）
@@ -20,10 +23,16 @@ var _upload_paused := false       # 【新增】冲突仲裁未决期间暂停�
 var _stale_probe := false         # 版本闸拒收后的云端探测：下载结果走强制恢复弹窗分支
 var _server_revision := 0         # 服务端版本号：弹窗"保留本地"时抬本地版本用
 
+# 【新增】登录门 3 秒自动进入（方案 B，2026-11-04）：倒计时控件与剩余秒数
+var _gate_timer: Timer = null
+var _gate_count_lbl: Label = null
+var _gate_auto_left := 0
+
 func _init(p_c):
 	c = p_c
 
-# 【新增】登录门：全屏遮罩挡住游戏，必须先登录/注册（或离线模式）才能进游戏
+# 【改】登录门（方案 B，2026-11-04）：门口保留，但「开始游戏」作主按钮位，3 秒后自动进入
+# 原「离线模式（不联机）」升级为主按钮：无令牌=进离线档，有令牌=走原有云端仲裁后进账号档
 func _show_login_gate():
 	if c.has_node("LoginGate"): return
 	var gate = ColorRect.new()
@@ -32,18 +41,30 @@ func _show_login_gate():
 	gate.set_anchors_preset(Control.PRESET_FULL_RECT)
 	gate.z_index = 90
 	c.add_child(gate)
+	gate.gui_input.connect(_on_gate_gui_input)   # 点遮罩任意处=取消倒计时，不误进游戏
 	var vb = VBoxContainer.new()
 	vb.set_anchors_preset(Control.PRESET_CENTER)
-	vb.position = Vector2(-110, -190)
+	vb.position = Vector2(-130, -200)
 	vb.add_theme_constant_override("separation", 16)
 	gate.add_child(vb)
-	var offline = Button.new()
-	offline.text = "离线模式（不联机）"
-	offline.pressed.connect(_enter_offline)
-	vb.add_child(offline)
+	var has_token: bool = c.net != null and c.net.token != ""
+	# 【新增】标题：门口不再是一块黑屏
+	var title = Label.new()
+	title.text = "大 掌 柜"
+	title.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	title.add_theme_font_size_override("font_size", 30)
+	title.add_theme_color_override("font_color", Color(0.91, 0.78, 0.42))
+	vb.add_child(title)
+	# 【改】主按钮=开始游戏（原离线模式按钮升格；有令牌时同一条路但走云端仲裁）
+	var start = Button.new()
+	start.name = "StartBtn"
+	start.text = "开始游戏"
+	start.custom_minimum_size = Vector2(240, 56)
+	start.pressed.connect(_on_gate_start_pressed)
+	vb.add_child(start)
 
-	# 【新增】令牌有效→免密快捷进入行（点"进入游戏"才走对账；对账失败会被 SyncFailPopup 拦在门口）
-	if c.net != null and c.net.token != "":
+	# 令牌有效→账号行（进入游戏已由主按钮接管，这里只留身份与切换）
+	if has_token:
 		var row = HBoxContainer.new()
 		row.alignment = BoxContainer.ALIGNMENT_CENTER
 		row.add_theme_constant_override("separation", 16)
@@ -52,30 +73,90 @@ func _show_login_gate():
 		who.text = "当前账号：" + c.net.username
 		who.add_theme_color_override("font_color", Color(0.91, 0.78, 0.42))
 		row.add_child(who)
-		var quick = Button.new()
-		quick.text = "进入游戏"
-		quick.custom_minimum_size = Vector2(140, 44)
-		quick.pressed.connect(func():
-			if c.has_node("LoginGate"):
-				var gate_node = c.get_node("LoginGate")
-				c.remove_child(gate_node)
-				gate_node.queue_free()
-			c.data.set_save_path_for(c.net.username)
-			_net_login_pending = true
-			_show_sync_mask()
-			c.net.download_save()
-		)
-		row.add_child(quick)
 		var switch_btn = Button.new()
 		switch_btn.text = "切换账号"
 		switch_btn.custom_minimum_size = Vector2(110, 44)
 		switch_btn.pressed.connect(func():
+			_cancel_gate_auto()
 			c.net.clear_auth()
 			c.get_tree().reload_current_scene()
 		)
 		row.add_child(switch_btn)
 	else:
-		_show_login_popup()
+		# 【改】无令牌：不再一进来就弹登录窗（原行为），改成次要按钮，玩家想云存档才点
+		var row2 = HBoxContainer.new()
+		row2.alignment = BoxContainer.ALIGNMENT_CENTER
+		row2.add_theme_constant_override("separation", 16)
+		vb.add_child(row2)
+		var login_btn = Button.new()
+		login_btn.text = "登录 / 注册"
+		login_btn.custom_minimum_size = Vector2(150, 44)
+		login_btn.pressed.connect(func():
+			_cancel_gate_auto()
+			_show_login_popup()
+		)
+		row2.add_child(login_btn)
+
+	# 倒计时行
+	_gate_count_lbl = Label.new()
+	_gate_count_lbl.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	_gate_count_lbl.add_theme_color_override("font_color", Color(0.72, 0.69, 0.62))
+	vb.add_child(_gate_count_lbl)
+	if GATE_AUTO_SECONDS > 0:
+		_gate_auto_left = GATE_AUTO_SECONDS
+		_gate_count_lbl.text = "%d 秒后自动开始（点空白处取消）" % GATE_AUTO_SECONDS
+		_gate_timer = Timer.new()
+		_gate_timer.wait_time = 1.0
+		_gate_timer.one_shot = false
+		_gate_timer.timeout.connect(_on_gate_tick)
+		gate.add_child(_gate_timer)
+		_gate_timer.start()
+
+# 【改】主按钮：有令牌走账号档+云端仲裁（原「进入游戏」同一条路），无令牌进离线档
+func _on_gate_start_pressed():
+	_cancel_gate_auto()
+	if c.net != null and c.net.token != "":
+		_enter_account_quick()
+		return
+	_enter_offline()
+
+# 【新增】拆门+切账号档+云端仲裁（原登录门「进入游戏」内联逻辑原样搬出，供按钮与自动进入共用）
+func _enter_account_quick():
+	_cancel_gate_auto()
+	if c.net == null or c.net.token == "":
+		_enter_offline()
+		return
+	if c.has_node("LoginGate"):
+		var gate_node = c.get_node("LoginGate")
+		c.remove_child(gate_node)
+		gate_node.queue_free()
+	c.data.set_save_path_for(c.net.username)
+	_net_login_pending = true
+	_show_sync_mask()
+	c.net.download_save()
+
+# 【新增】倒计时：每秒 -1，到 0 自动按主按钮
+func _on_gate_tick():
+	_gate_auto_left -= 1
+	if _gate_auto_left <= 0:
+		_on_gate_start_pressed()
+		return
+	if is_instance_valid(_gate_count_lbl):
+		_gate_count_lbl.text = "%d 秒后自动开始（点空白处取消）" % _gate_auto_left
+
+# 【新增】取消自动进入（玩家点了按钮/遮罩/登录，就不该再被倒计时拖进去）
+func _cancel_gate_auto():
+	if _gate_timer != null and is_instance_valid(_gate_timer):
+		_gate_timer.stop()
+	_gate_timer = null
+	if is_instance_valid(_gate_count_lbl):
+		_gate_count_lbl.text = "已取消自动开始"
+	_gate_count_lbl = null
+
+# 【新增】点遮罩=取消倒计时（不误触进入；按钮自己有事件，遮罩只收空白处点击）
+func _on_gate_gui_input(ev):
+	if ev is InputEventMouseButton and ev.pressed:
+		_cancel_gate_auto()
 
 # 进场闸门：先拉商会共享记录再进游戏——赚速公式（含离线结算，shop_system.calculate_offline_income）
 # 实读 guild_system.cache，后进=离线结算缺商会份+顶栏赚速跳变飘字（2026-10-07 用户实测两症定案）；拉取失败不挡进场
@@ -494,9 +575,12 @@ func _show_login_popup():
 		c.net.register(user_edit.text.strip_edges(), pass_edit.text)
 	)
 	var off_btn = Button.new()
-	off_btn.text = "离线模式"
+	off_btn.text = "直接开始"
 	off_btn.custom_minimum_size = Vector2(110, 40)
-	off_btn.pressed.connect(_enter_offline)
+	off_btn.pressed.connect(func():
+		_cancel_gate_auto()
+		_enter_offline()
+	)
 	row.add_child(off_btn)
 
 # 【新增】Web 登录表单：HTML 原生输入框居中悬浮（DOM 渲染，手机键盘正常调起）

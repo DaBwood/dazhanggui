@@ -16,11 +16,11 @@ export_credentials.cfg
 data_*/
 mono_crash.*.json
 
-# Godot 编辑器临时文件
+# 编辑器临时文件
 *.tmp
 *.tmp.*
 
-# 编辑器自动保存/恢复文件
+# 编辑器自动保存 / 恢复文件
 *.autosave
 *.recovery
 
@@ -29,19 +29,27 @@ mono_crash.*.json
 Thumbs.db
 desktop.ini
 
-# 编辑器配置（个人偏好，不需要共享）
+# 编辑器配置（个人偏好，不共享）
 .vscode/
 .idea/
 *.swp
 *.swo
 
-# 日志文件
+# 日志
 *.log
 
-# 构建产物（如果后续有）
+# 构建产物
 /dist/
 
-# APK 提取产物（旧路径，保留防误放；正式产物在工程外 大掌柜_assets）
+# APK 提取产物（旧路径，保留防误放）
 _apk_extract/
 _tmp_pip/
 __pycache__/
+
+# ===== 2026-12-01 清理：开发脚本 / 探针 / 截图一律放在项目外 =====
+# 开发工具与探针工作区：C:\Users\林\Documents\dzg-dev
+_emu_shots/
+tools/
+probes/
+generated/
+tests/_*

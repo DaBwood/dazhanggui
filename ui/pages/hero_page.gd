@@ -48,6 +48,21 @@ var _list_building: bool = false   # 分帧补绑进行中（期间重复进页�
 var _pending_refresh: bool = false # 建卡期间收到刷新请求：建完再全量刷一次
 var _hero_card_h: int = 200        # 本次构建的卡片定高（分帧建卡时复用）
 
+# ── FGUI 原件直载（2026-11-04）：门客列表/详情改用原作整窗（Patrons/Main、Patrons/Info）──
+# 旧手搓页（hero_page.tscn / hero_card.tscn）保留，置 false 可一键回退对照。
+const USE_FGUI_PAGES := true
+var _fgui_list: PatronsMainPage = null
+var _fgui_detail: PatronsInfoPage = null
+var _fgui_detail_hero: String = ""
+# FGUI 详情页的「连续十次」勾选（原件 tenUpgradeItem 里的复选框），与手搓面板 BatchCheck 同语义
+var _fgui_batch: bool = false
+# 采集开关：FGUI 详情页调 collect_tab_items() 时置真，_fill_* 走到 _render_skill_tab 就只交货不画图
+var _collect_mode: bool = false
+var _collect_bucket: Array = []
+const FGUI_JOBS: Dictionary = {"士": "士人", "农": "农人", "工": "工人", "商": "商人", "侠": "侠客"}
+# 门客等级硬上限（模拟器实测：李白/白月初 765 级显示「已满级」，原作不再给升级按钮）
+const MAX_HERO_LEVEL := 765
+
 
 # 由 game_controller._ready 创建本模块时注入引用
 func _init(p_c):
@@ -63,6 +78,9 @@ func _init(p_c):
 # 背景：门客立绘 69 张原图同步解码 ≈1.4s / 531 MB 显存，原先 _enter_game 无条件建一次，
 # 而默认落地页是府邸 —— 等于每次进游戏都白付一次卡顿。
 func ensure_hero_list():
+	if USE_FGUI_PAGES:
+		_ensure_fgui_list()
+		return
 	if _list_building:
 		return   # 分帧补绑进行中：直接复用，避免重复进页触发全量重绑
 	var built: Node = c.get_node_or_null("PageContainer/HeroPage/HeroScene")
@@ -72,6 +90,9 @@ func ensure_hero_list():
 		update_hero_list()
 
 func generate_hero_list():
+	if USE_FGUI_PAGES:
+		_ensure_fgui_list()
+		return
 	# 配置空兜底（原实现口径）
 	if data._hero_configs.is_empty():
 		print("警告：门客配置为空，尝试重新加载...")
@@ -127,6 +148,364 @@ func generate_hero_list():
 	_bind_hero_cards(grid, 0, first)
 	_set_hero_career(_hero_career)
 	_build_hero_cards_deferred(grid, ordered, first, build_token)
+
+# ============ FGUI 原件直载：门客列表（Patrons/Main）+ 详情（Patrons/Info） ============
+# 口径（2026-11-04）：列表/卡片/详情全部是原作控件，本脚本只灌数据与接线；
+# 手搓版 hero_page.tscn / hero_card.tscn 保留，USE_FGUI_PAGES=false 可回退对照。
+func _ensure_fgui_list() -> void:
+	var host: Control = c.get_node_or_null("PageContainer/HeroPage")
+	if host == null:
+		return
+	if _fgui_list == null or not is_instance_valid(_fgui_list) or _fgui_list.obj == null or _fgui_list.obj.node == null:
+		for child in host.get_children():
+			child.queue_free()
+		_fgui_list = PatronsMainPage.new(c)
+		if not _fgui_list.ensure_built(host, FguiPage.MODE_PAGE):
+			_fgui_list = null
+			push_error("HeroPage: FGUI 门客列表建失败（Patrons/Main）")
+			return
+	_fgui_list.bind_with(_fgui_list_payload())
+
+
+func _fgui_list_payload() -> Dictionary:
+	var rows: Array = []
+	# 已拥有 + 未解锁全都要列（原作 88 个门客全在列表里，未拥有的灰着，m04555）
+	var ids: Array = []
+	for hid in data.heroes.keys():
+		ids.append(str(hid))
+	for hid in data.get_all_hero_ids():
+		if not data.heroes.has(hid):
+			ids.append(str(hid))
+	for id in ids:
+		var cfg: Dictionary = data.get_hero_config(id)
+		var owned: bool = data.heroes.has(id)
+		var lv: int = int(data.heroes[id].get("level", 1)) if owned else int(cfg.get("level", 1))
+		if owned:
+			var copy_lv: int = data.talent_system.get_copy_level(id)
+			if copy_lv > 0:
+				lv = maxi(lv, copy_lv)
+		rows.append({
+			"id": id,
+			"owned": owned,
+			"name": str(cfg.get("name", id)),
+			"level": lv,
+			"quality": int(data.heroes[id].get("quality", cfg.get("quality", 0))) if owned else int(cfg.get("quality", 0)),
+			"category": str(cfg.get("category", "")),
+			"star": int(data.talent_system.get_star(id)) if owned else 0,
+			"portrait": id,
+			"income": data.get_hero_income(id) if owned else 0,
+		})
+	rows.sort_custom(func(a, b):
+		if bool(a["owned"]) != bool(b["owned"]):
+			return bool(a["owned"])
+		if a["quality"] != b["quality"]:
+			return a["quality"] > b["quality"]
+		return a["income"] > b["income"])
+	return {
+		"heroes": rows,
+		"total_income": data.get_heroes_total_income(),
+		"on_pick": Callable(self, "_open_fgui_detail"),
+	}
+
+
+# 点卡 → 原作详情窗（Patrons/Info）。MODE_POPUP 自带变暗底，列表留作背景可见。
+func _open_fgui_detail(hero_id: String) -> void:
+	if not data.heroes.has(hero_id):
+		_on_locked_hero_clicked(hero_id)
+		return
+	current_hero_id = hero_id
+	# 详情是原作整屏页：藏列表 + 藏顶栏/底栏（m01485「是个弹窗…还能看到后面的底部栏」）。
+	# 原件整窗自带顶栏/底栏，露着我们手搓的会被看穿。
+	_hide_chrome(true)
+	# 整屏详情期间把整个页面容器藏掉：原件详情背景靠运行时皮肤图，本地缺图会透出手搓列表页
+	var pc: Control = c.get_node_or_null("PageContainer")
+	if pc != null:
+		pc.visible = false
+	_ensure_detail_backdrop()
+	if _fgui_detail == null or not is_instance_valid(_fgui_detail) or _fgui_detail.obj == null:
+		_fgui_detail = PatronsInfoPage.new(c)
+		if not _fgui_detail.ensure_built(c, FguiPage.MODE_FULL):
+			_fgui_detail = null
+			_hide_chrome(false)
+			push_error("HeroPage: FGUI 门客详情建失败（Patrons/Info）")
+			return
+	_fgui_detail_hero = hero_id
+	_fgui_detail.bind_with(_fgui_detail_payload(hero_id))
+
+
+# 详情整屏时藏掉手搓顶栏/底栏，关闭时按原样恢复
+var _chrome_saved: Dictionary = {}
+func _hide_chrome(p_hide: bool) -> void:
+	# Background/BottomNavBg 也在 c 上、且排在详情暗底之前（z 靠后），不一起藏会把 bg1 木屋背景整个盖掉
+	var bars: Array = ["TopBar", "BottomNav", "Background", "BottomNavBg"]
+	if p_hide:
+		# 二次进入详情（上一页/下一页/换装回来）不能把「已隐藏」当原值存进 _chrome_saved，
+		# 否则关闭后顶栏/底栏永远不回来（m04555「返回后底部栏消失了」）
+		if _chrome_saved.is_empty():
+			for bar_name in bars:
+				if c.has_node(bar_name):
+					_chrome_saved[bar_name] = (c.get_node(bar_name) as Control).visible
+		for bar_name in bars:
+			if c.has_node(bar_name):
+				(c.get_node(bar_name) as Control).visible = false
+	else:
+		for bar_name in bars:
+			if c.has_node(bar_name):
+				var was_visible: bool = bool(_chrome_saved.get(bar_name, true))
+				(c.get_node(bar_name) as Control).visible = was_visible
+		_chrome_saved.clear()
+
+
+# 详情整屏的暗木色底：原件靠运行时皮肤图铺满，本地缺图时必须自己垫一层，
+# 否则会透出手搓列表页/底栏（m01485 用户点名的问题）。
+const DETAIL_BG_PATH := "res://assets/ui/hero_detail_bg.png"
+
+
+func _ensure_detail_backdrop() -> void:
+	var bd: Control = c.get_node_or_null("HeroDetailBackdrop")
+	if bd == null:
+		var tr := TextureRect.new()
+		tr.name = "HeroDetailBackdrop"
+		var room_tex: Texture2D = _detail_bg_texture()
+		if room_tex != null:
+			# 原件木屋背景（大掌柜_assets/clean/backgrounds/newGui/Frame/bg1.png），cover 裁切铺满
+			tr.texture = room_tex
+			tr.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_COVERED
+		else:
+			var grad := Gradient.new()
+			grad.set_color(0, Color(0.22, 0.16, 0.11))
+			grad.set_color(1, Color(0.06, 0.045, 0.035))
+			var gt := GradientTexture2D.new()
+			gt.gradient = grad
+			gt.fill_from = Vector2(0, 0)
+			gt.fill_to = Vector2(0.3, 1)
+			gt.width = 16
+			gt.height = 256
+			tr.texture = gt
+			tr.stretch_mode = TextureRect.STRETCH_SCALE
+		tr.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
+		tr.mouse_filter = Control.MOUSE_FILTER_IGNORE
+		tr.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+		c.add_child(tr)
+		bd = tr
+	bd.visible = true
+	c.move_child(bd, 0)
+
+
+# 详情页左右箭头：在已拥有的门客里前后翻（顺序 = 列表页同口径：品质降序 → 赚速降序）
+# 未导入的 png 直读解码（编辑器没 import 也能显示，同 ui_package._decode_image_file 思路）
+func _detail_bg_texture() -> Texture2D:
+	if not FileAccess.file_exists(DETAIL_BG_PATH):
+		return null
+	var fh := FileAccess.open(DETAIL_BG_PATH, FileAccess.READ)
+	if fh == null:
+		return null
+	var bytes := fh.get_buffer(fh.get_length())
+	fh.close()
+	var img := Image.new()
+	if img.load_png_from_buffer(bytes) != OK:
+		return null
+	return ImageTexture.create_from_image(img)
+
+
+func fgui_detail_nav(p_dir: int) -> void:
+	if _fgui_detail_hero == "":
+		return
+	var ids: Array = []
+	for hid in data.heroes.keys():
+		ids.append(str(hid))
+	ids.sort_custom(func(a, b): return data.get_hero_income(a) > data.get_hero_income(b))
+	var idx: int = ids.find(_fgui_detail_hero)
+	if idx < 0:
+		return
+	var nxt: int = clampi(idx + p_dir, 0, ids.size() - 1)
+	if nxt == idx:
+		return
+	_open_fgui_detail(str(ids[nxt]))
+
+
+# 信物：原件 Patrons/Token（750×1334 全屏页；m04673 第 4 条「要原作的」）
+# 打开时把门客详情页藏起来但保留实例，关掉信物页再显回来（原作是详情页上覆盖一层）
+var _fgui_token: PatronsTokenPage = null
+func _open_fgui_token(hero_id: String) -> void:
+	if _fgui_detail != null and is_instance_valid(_fgui_detail) and _fgui_detail.obj != null:
+		_fgui_detail.obj.node.visible = false
+	if _fgui_token == null or not is_instance_valid(_fgui_token) or _fgui_token.obj == null:
+		_fgui_token = PatronsTokenPage.new(c)
+		if not _fgui_token.ensure_built(c, FguiPage.MODE_FULL):
+			_fgui_token = null
+			push_error("HeroPage: FGUI 信物页建失败（Patrons/Token）")
+			return
+	_fgui_token.bind_with({"hero_id": hero_id, "on_close": Callable(self, "_close_fgui_token")})
+
+
+func _close_fgui_token() -> void:
+	if _fgui_token != null and is_instance_valid(_fgui_token):
+		_fgui_token.close()
+	_fgui_token = null
+	if _fgui_detail != null and is_instance_valid(_fgui_detail) and _fgui_detail.obj != null:
+		_fgui_detail.obj.node.visible = true
+
+
+func _close_fgui_detail() -> void:
+	_hide_chrome(false)
+	if _fgui_token != null and is_instance_valid(_fgui_token):
+		_fgui_token.close()
+	_fgui_token = null
+	if _fgui_detail != null and is_instance_valid(_fgui_detail):
+		_fgui_detail.close()
+	_fgui_detail = null
+	_fgui_detail_hero = ""
+	current_hero_id = ""
+	var pc: Control = c.get_node_or_null("PageContainer")
+	if pc != null:
+		pc.visible = true
+	var bd: Control = c.get_node_or_null("HeroDetailBackdrop")
+	if bd != null:
+		bd.visible = false
+
+
+func _fgui_detail_payload(hero_id: String) -> Dictionary:
+	var cfg: Dictionary = data.get_hero_config(hero_id)
+	var h = data.heroes.get(hero_id, {})
+	var lv: int = int(h.get("level", 1))
+	var copy_lv: int = data.talent_system.get_copy_level(hero_id)
+	if copy_lv > 0:
+		lv = maxi(lv, copy_lv)
+	var cat := str(cfg.get("category", ""))
+	var job: String = str(FGUI_JOBS.get(cat, cat))
+	# 等级上限与 _get_level_up_cost 同口径（突破一次 +50 级）
+	var lv_max: int = 50 + int(h.get("breakthrough_count", 0)) * 50
+	# 珍兽/渔获/促织名（详情页四格圆图标下的名字，原作也是运行时填的）
+	var beast_name := ""
+	var beast_id := str(h.get("equipped_beast", ""))
+	if beast_id != "":
+		beast_name = str(data.beast_system.get_beast_config(beast_id).get("name", ""))
+	var fish_id := str(data.fishing_system.get_hero_fish(hero_id))
+	var fish_name: String = data.fishing_system.get_fish_name(fish_id) if fish_id != "" else ""
+	var cricket_id := str(data.cuzhi_system.get_equipped_cricket(hero_id))
+	var cricket_name: String = str(data.cuzhi_system.get_cricket_data(cricket_id).get("name", "")) if cricket_id != "" else ""
+	# 晋升机制（赋诗/厨艺/摸金…）：原件右列上方那颗印章按钮的名字与图案都按它决定（m02190）
+	var promo: Dictionary = h.get("promotion", {}) if h.get("promotion") is Dictionary else {}
+	# 晋升入口种类（判定与 update_hero_panel 的 PromoBtn 同口径）：凤魁 > 简单晋升（服装一键）> 普通晋升
+	# m02910 用户：「赋诗系统还没接入」——印章点了要真开既有面板，不能只弹「后续版本开放」
+	var promo_kind := ""
+	var sp_cfg: Dictionary = h.get("simple_promotion", {})
+	var simple_ready: bool = false
+	if not sp_cfg.is_empty():
+		if sp_cfg.has("stages"):
+			simple_ready = not data.hero_system.get_simple_promote_stage(hero_id).is_empty()
+		else:
+			simple_ready = int(h.get("quality", 0)) < int(sp_cfg.get("target_quality", 2))
+	var fk_now: bool = data.hero_system.get_fengkui_id() == hero_id
+	var fk_candidate: bool = (not fk_now) and data.hero_system.is_wuyan(hero_id) \
+		and int(h.get("quality", 0)) == 2 and data.hero_system.get_fengkui_id() == ""
+	if fk_now or fk_candidate:
+		promo_kind = "fengkui"
+	elif simple_ready:
+		promo_kind = "simple"
+	elif not promo.is_empty():
+		promo_kind = "promotion"
+	# 等级三态（原作口径，模拟器小舞 Lv100「修炼+突破」/李白 765「已满级」）：
+	# 未到本次突破上限=升级；到了上限但没到 765=突破；765=已满级
+	var need_break: bool = lv >= lv_max and lv < MAX_HERO_LEVEL
+	var is_max_lv: bool = lv >= MAX_HERO_LEVEL
+	# 珍兽四格装填时名条显示等级字（原作：兽「40级」/鱼「26阶」/促织「150级」/守护「229级」），空槽才显示分类名
+	var beast_lv := ""
+	if beast_id != "":
+		beast_lv = "%d级" % int(data.beast_system.get_beast_level(beast_id, int(h.get("equipped_beast_index", 0))))
+	var fish_lv: String = "%d阶" % int(data.fishing_system.get_fish_tier(fish_id)) if fish_id != "" else ""
+	var cricket_lv: String = "%d级" % int(data.cuzhi_system.get_cricket_level(cricket_id)) if cricket_id != "" else ""
+	var has_guardian: bool = int(h.get("quality", cfg.get("quality", 0))) >= 3
+	var guardian_lv := ""
+	if has_guardian:
+		data.guardian_system.init_guardian(hero_id)
+		guardian_lv = "%d级" % int(data.guardian_system.get_guardian(hero_id).get("level", 1))
+	return {
+		"hero_id": hero_id,
+		"name": str(cfg.get("name", hero_id)),
+		"portrait": hero_id,
+		"quality": int(h.get("quality", cfg.get("quality", 0))),
+		"star": int(data.talent_system.get_star(hero_id)),
+		"level": str(lv),
+		"level_max": str(lv_max),
+		"is_max_level": is_max_lv,
+		"need_break": need_break,
+		"cost": str(_get_level_up_cost(h)),
+		"income": data.get_hero_income(hero_id),
+		"job": job,
+		"qual": str(HeroData.get_total_aptitude(data, hero_id)),
+		# 交情 = 酒馆交情经验（winery_system.get_bond_exp），原来错取了全局贡献（m02910「这交情对吗」）
+		"friend": str(data.winery_system.get_bond_exp(hero_id)),
+		"beast": beast_name,
+		"fish": fish_name,
+		"cricket": cricket_id,
+		"cricket_name": cricket_name,
+		"guardian": "",
+		"beast_lv": beast_lv,
+		"fish_lv": fish_lv,
+		"cricket_lv": cricket_lv,
+		"guardian_lv": guardian_lv,
+		# 守护灵槽只有无双及以上门客才有（原件：孙膑/小舞只有三格）
+		"has_guardian": has_guardian,
+		"promotion": promo,
+		"promo_kind": promo_kind,
+		# 技能升级消耗行的库存（资质丹 / 百业经验），口径同手搓面板 _render_skill_tab
+		"pills": int(data.items.get("aptitude_pill", 0)),
+		"baiye": int(data.hero_system.get_baiye(hero_id)),
+		"baiye_per_pill": int(data.hero_system.get_baiye_per_pill()),
+		"use_baiye": _use_baiye,
+		# 「连续十次」勾选态 + 见识库存（原件升级牌下方那行「拥有/需求」）
+		"batch": _fgui_batch,
+		"exp": int(data.items.get("experience", 0)),
+		"on_close": Callable(self, "_close_fgui_detail"),
+	}
+
+
+# FGUI 详情页的消耗行勾选：只改开关，页面自己重画两行（不重建页面，免得点在自己身上被打断）
+func fgui_set_use_baiye(p_use: bool) -> void:
+	_use_baiye = p_use
+
+
+# 升级是否走十连：FGUI 详情页开着时以页面勾选为准，否则读手搓面板的复选框（两处共用同一份消耗/实扣口径）
+func _is_batch_on() -> bool:
+	if _fgui_detail != null:
+		return _fgui_batch
+	if c.has_node("HeroPanel/RightArtBar/BatchCheck"):
+		return c.get_node("HeroPanel/RightArtBar/BatchCheck").button_pressed
+	return false
+
+
+# FGUI 页面点「连续十次」：切开关后重绑详情（消耗数字、按钮文案都按新口径重算）
+func fgui_toggle_batch() -> void:
+	_fgui_batch = not _fgui_batch
+	update_hero_panel()
+
+
+
+# 取某个页签的完整条目（与手搓面板同一份构建代码，口径绝不跑偏——m01547 用户要求）。
+# 手法：临时置 current_hero_id 走一遍 _fill_*，靠 _render_skill_tab 的采集分支把 items 拿回来。
+func collect_tab_items(hero_id: String, tab_id: String) -> Array:
+	if not data.heroes.has(hero_id):
+		return []
+	var prev_hero: String = current_hero_id
+	current_hero_id = hero_id
+	_collect_mode = true
+	_collect_bucket = []
+	var scratch := VBoxContainer.new()
+	match tab_id:
+		"skill": _fill_skill_tab(scratch)
+		"shop": _fill_shop_tab(scratch)
+		"costume": _fill_costume_tab(scratch)
+		"halo": _fill_halo_tab(scratch)
+	_collect_mode = false
+	current_hero_id = prev_hero
+	scratch.free()
+	var out: Array = _collect_bucket
+	_collect_bucket = []
+	out.sort_custom(func(a, b): return (1 if a.get("is_max", false) else 0) < (1 if b.get("is_max", false) else 0))
+	return out
+
 
 # 建一张卡并接线（meta 在绑数据前就位；筛选态直接套用，分帧建卡也不会闪出错误职业）
 func _spawn_hero_card(grid: GridContainer, hero_id: String, locked: bool) -> Button:
@@ -203,6 +582,9 @@ func open_hero_panel(hero_id: String):
 		update_hero_panel()
 
 func close_hero_panel():
+	if USE_FGUI_PAGES:
+		_close_fgui_detail()
+		return
 	c.close_popup()
 	current_hero_id = ""
 	update_hero_list()
@@ -239,6 +621,11 @@ func update_hero_panel():
 	# 【改】2026-10-13 面板对账前先置脏收入缓存：根治"先刷面板、后随 update_all_ui 才置脏"的顺序病
 	# （症状：升级后赚钱标签仍旧值，任意二次刷新才冒新值；30+ 处调用点统一在此兜底）
 	HeroData.invalidate_income_cache()
+	if USE_FGUI_PAGES:
+		# 原件详情窗：重灌一次数据即可（不再重建手搓面板）
+		if _fgui_detail != null and is_instance_valid(_fgui_detail) and _fgui_detail_hero != "":
+			_fgui_detail.bind_with(_fgui_detail_payload(_fgui_detail_hero))
+		return
 	if current_hero_id == "" or not data.heroes.has(current_hero_id): return
 	var h = data.heroes[current_hero_id]
 	var income = data.get_hero_income(current_hero_id)
@@ -632,9 +1019,8 @@ func update_hero_panel():
 				tab_btn.add_theme_stylebox_override(st, tab_sty)
 
 func on_hero_level_upgrade():
-	var batch = false
-	if c.has_node("HeroPanel/RightArtBar/BatchCheck"):
-		batch = c.get_node("HeroPanel/RightArtBar/BatchCheck").button_pressed
+	# 十连开关统一走 _is_batch_on()：FGUI 详情页的「连续十次」勾选也生效（原来只认手搓面板的复选框）
+	var batch: bool = _is_batch_on()
 	
 	var upgraded = data.upgrade_hero_level(current_hero_id, batch)
 	if upgraded > 0:
@@ -647,19 +1033,15 @@ func on_hero_level_upgrade():
 # 【新增】升级按钮文本：未勾选十连显示下一级消耗；勾选十连显示接下来最多10级（不超突破上限）的总消耗
 # 【改】批次②③④-B4：消耗数值拆出 _get_level_up_cost，按钮文本与批次③着色共用同一口径
 func _get_level_up_btn_text(h) -> String:
-	if not c.has_node("HeroPanel/RightArtBar/BatchCheck"):
-		return "升级"
 	var cost: int = _get_level_up_cost(h)
-	if c.get_node("HeroPanel/RightArtBar/BatchCheck").button_pressed:
+	if _is_batch_on():
 		return "十连\n%d" % cost
 	return "升级\n%d" % cost
 
 # 升级消耗：单级=ceil(900×1.0158^lv)；十连=接下来最多10级（不超突破上限）逐级累加（每级×10）
 # 十连每级×10 与 hero_system.upgrade_hero_level 实扣口径一致（2026-09-26 用户拍板：实扣对齐显示）
 func _get_level_up_cost(h) -> int:
-	if not c.has_node("HeroPanel/RightArtBar/BatchCheck"):
-		return int(ceil(900 * pow(1.0158, h.level)))
-	if not c.get_node("HeroPanel/RightArtBar/BatchCheck").button_pressed:
+	if not _is_batch_on():
 		return int(ceil(900 * pow(1.0158, h.level)))
 	var max_lv = 50 + h.breakthrough_count * 50
 	var total = 0
@@ -768,6 +1150,62 @@ func _show_beast_selector_for_hero():
 	
 	
 	c.add_child(panel)
+
+# 渔获槽（原件 fishItem）：项目原本没有「给门客挑鱼」的入口（垂钓只在闯荡页里），
+# 四槽要求可点（m03910）⇒ 按珍兽选择器同一套写法补一个
+func _show_fish_selector_for_hero():
+	if current_hero_id == "": return
+	var panel = c._create_base_popup("选择渔获装备", Vector2(460, 460), Vector2(346, 120))
+	panel.name = "FishSelectForHero"
+	var vbox = panel.get_child(0)
+	var list: VBoxContainer = c.popup_scroll(vbox)
+	list.custom_minimum_size = Vector2(440, 300)
+	var fs = data.fishing_system
+	var cur_fish: String = fs.get_hero_fish(current_hero_id)
+	var has_any := false
+	for fid in data.fishing_storage.keys():
+		var sid := str(fid)
+		if int(data.fishing_storage[fid]) <= 0: continue
+		if not fs.is_fish_equippable(sid): continue
+		var btn := Button.new()
+		# 手机端：按钮默认 STOP 会拦掉滚动，改 PASS 让手势穿透到 ScrollContainer
+		btn.mouse_filter = Control.MOUSE_FILTER_PASS
+		var holder: String = fs.get_fish_equipped_hero(sid)
+		var status := ""
+		if sid == cur_fish:
+			status = " [当前装备]"
+		elif holder != "" and data.heroes.has(holder):
+			status = " [%s已装备]" % data.heroes[holder].name
+		btn.text = "【%s】%d阶%s" % [fs.get_fish_name(sid), fs.get_fish_tier(sid), status]
+		btn.pressed.connect(_on_equip_fish_to_hero.bind(sid))
+		list.add_child(btn)
+		has_any = true
+	if not has_any:
+		var empty := Label.new()
+		empty.text = "仓库暂无可装备渔获（去「闯荡-垂钓」）"
+		empty.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+		list.add_child(empty)
+	if cur_fish != "":
+		var un := Button.new()
+		un.text = "卸下当前渔获"
+		un.pressed.connect(func():
+			data.fishing_system.unequip_fish(current_hero_id)
+			c._safe_close("FishSelectForHero")
+			update_hero_panel()
+			c.update_all_ui())
+		vbox.add_child(un)
+	c.add_child(panel)
+
+
+func _on_equip_fish_to_hero(p_fish_id: String) -> void:
+	var res: Dictionary = data.fishing_system.equip_fish(current_hero_id, p_fish_id)
+	if not bool(res.get("ok", false)):
+		c._show_success_popup(str(res.get("reason", "无法装备")), 0.0, "warn")
+		return
+	c._safe_close("FishSelectForHero")
+	update_hero_panel()
+	c.update_all_ui()
+
 
 func _on_equip_beast_to_hero(beast_id: String, index: int):
 	data.equip_beast(current_hero_id, beast_id, index)
@@ -888,6 +1326,10 @@ func open_hero_detail(hero_id: String):
 	open_hero_panel(hero_id)
 
 func update_hero_list():
+	if USE_FGUI_PAGES:
+		if _fgui_list != null and is_instance_valid(_fgui_list) and _fgui_list.obj != null:
+			_fgui_list.bind_with(_fgui_list_payload())
+		return
 	# 分帧建卡未完成：不能在这里取消构建（会漏掉后半段卡片，列表永远不完整），
 	# 先记一笔，等建完由 _build_hero_cards_deferred 统一全量刷新一次。
 	if _list_building:
@@ -1384,6 +1826,10 @@ func _render_skill_detail(list: VBoxContainer, item: Dictionary) -> void:
 
 # 页签渲染入口：满级技能沉底 + 选中索引回退 + 按钮排 + 详情区
 func _render_skill_tab(list: VBoxContainer, items: Array, tab_id: String) -> void:
+	# 采集模式（FGUI 详情页复用同一份数据构建）：不画手搓控件，只把条目交出去
+	if _collect_mode:
+		_collect_bucket = items
+		return
 	if items.is_empty():
 		var empty := Label.new()
 		empty.text = "暂无可升级技能"
