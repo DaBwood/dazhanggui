@@ -4,7 +4,7 @@ extends Control
 #   + 两条技能行（花颜月貌 / 绝世佳人）+ 左右换人箭头 + 灯笼关闭
 # 数据：data/friends.json 的 caiyi_skills（chaoqun=花颜月貌/资质，duocai=绝世佳人/赚钱），
 #       消耗酒肆才艺经验池（data.tavern_system.get_caiyi）
-# 与旧 friend_looks_fgui_view.gd 接口一致：ensure_built / set_friend / show_page / hide_page / on_back
+# 接口口径：ensure_built / set_friend / show_page / hide_page / on_back
 
 const DESIGN := Vector2(750, 1334)
 const FRAME_BG := "Basic3/windowFrameBg"

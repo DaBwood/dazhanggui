@@ -7,11 +7,14 @@ extends Control
 ## 对外接口与旧版 FriendFguiView 完全一致（ensure_built / refresh / set_energy / show_view）。
 
 const DESIGN := Vector2(750, 1334)
-const CLIP := Rect2(41, 132, 673, 888)
+const CLIP := Rect2(41, 132, 673, 980)
 const CARD := Vector2(336, 370)
 const STEP_X := 337.0
 const STEP_Y := 370.0
-const DISC := 300.0
+const DISC := 272.0
+const DISC_PAD := 14.0          # 圆底外扩，留出品质色光晕；DISC_OFF 必须 ≥ DISC_PAD，否则被 CLIP 裁口
+const DISC_OFF := 18.0          # (CARD.x 336 - DISC 272) / 2
+const HALF_DIR := "res://assets/portraits/friends_half/"
 const ROUND_DIR := "res://assets/portraits/friends_round/"
 const FRIEND_BG := "res://assets/backgrounds/bg_friend_detail.png"
 
@@ -20,16 +23,31 @@ const GOLD_DIM := Color(0.82, 0.74, 0.58)
 const BEIGE := Color(0.95, 0.90, 0.80)
 
 const QUALITY_NAMES := ["普通", "普通", "优秀", "卓越", "传奇", "无双", "神话", "神话"]
+## 挚友品质（原作 BeautyDB：1 普通 2 优秀 3 卓越 4 传奇 5 无双）。
+## 配色按项目口径（AGENTS.md 品质色）：优秀蓝 / 卓越紫 / 传奇橙 / 无双红；普通无档色，用灰。
 const QUALITY_COLORS := {
 	0: Color("#9aa0a6"),
 	1: Color("#9aa0a6"),
-	2: Color("#5cb85c"),
-	3: Color("#4a90d9"),
-	4: Color("#d9a441"),
-	5: Color("#d94b4b"),
+	2: Color("#3498db"),
+	3: Color("#9b59b6"),
+	4: Color("#e67e22"),
+	5: Color("#e74c3c"),
 	6: Color("#a03c3c"),
 	7: Color("#b06fd9"),
 }
+
+## 职业筛选（2026-12-01 起）：原件底部是「全 + 士农工商侠」六个金环圆钮，
+## 图标用 assets/common/career_*.png（256×256 带金环，等比缩进 54px 圆钮）。
+const CAREER_ORDER := ["士", "农", "工", "商", "侠"]
+const CAREER_ICONS := {
+	"士": "res://assets/common/career_shi.png",
+	"农": "res://assets/common/career_nong.png",
+	"工": "res://assets/common/career_gong.png",
+	"商": "res://assets/common/career_shang.png",
+	"侠": "res://assets/common/career_xia.png",
+}
+const BOTTOM_Y := 1172.0      # 职业筛选圈所在行；挚友页不挂全局底部导航栏，操作栏整体贴 1334 底边
+const TITLE_H := 64.0         # 「未结识的挚友」分隔标题占一整行
 
 var on_pick: Callable = Callable()
 var on_back: Callable = Callable()
@@ -40,25 +58,31 @@ var _c: Node = null
 var _design: Control = null
 var _clip: Control = null
 var _grid: Control = null
-var _cards: Array = []
+var _cards: Array = []        # 卡片对象池（只为可见区创建，滚动时复用）
+var _slots: Array = []        # 每张挚友卡的布局槽位 {y, col, idx}
+var _title_y := -1.0          # 「未结识的挚友」标题的 y；<0 表示没有未解锁挚友
+var _title_lbl: Label = null
 var _rows: Array = []
 var _shown: Array = []
 var _sort_talent := false
-var _filter_quality := -1        # -1 = 全部
+var _filter_category := ""       # "" = 全部；否则「士/农/工/商/侠」
 var _scroll_y := 0.0
 var _pressing := false
 var _dragging := false
 var _drag_start := Vector2.ZERO
 var _drag_base := 0.0
+var _prefetch_timer: Timer = null
+var _prefetch_cursor := 0        # 立绘纹理分帧预取游标，避免滚动时现解码新卡导致卡顿
 
 var _stat_count: Label = null
 var _stat_friendly: Label = null
 var _stat_talent: Label = null
 var _sort_lbl: Label = null
 var _energy_lbl: Label = null
-var _auto_box: CheckBox = null
+var _auto_btn: Control = null
+var _auto_tick: Label = null
+var _auto_box_sb: StyleBoxFlat = null
 var _filter_nodes: Array = []
-var _disc_style: StyleBoxFlat = null
 var _pill_style: StyleBoxFlat = null
 var _dot_style: StyleBoxFlat = null
 
@@ -88,7 +112,24 @@ func ensure_built(parent: Node) -> bool:
 	_build_grid()
 	_build_filter_row()
 	_build_bottom()
+	_prefetch_timer = Timer.new()
+	_prefetch_timer.one_shot = false
+	_prefetch_timer.wait_time = 0.016
+	_prefetch_timer.timeout.connect(_on_prefetch_tick)
+	add_child(_prefetch_timer)
 	return true
+
+## 分帧预载立绘纹理：进页后每帧解 4 张，滚到新屏时命中 PartsKit 缓存，不再当场解码
+func _on_prefetch_tick() -> void:
+	if _prefetch_cursor >= _shown.size():
+		_prefetch_timer.stop()
+		return
+	var n := 0
+	while _prefetch_cursor < _shown.size() and n < 4:
+		var fid := str(_shown[_prefetch_cursor].get("id", ""))
+		PartsKit.file_texture(HALF_DIR + fid + ".png")
+		_prefetch_cursor += 1
+		n += 1
 
 func show_view(v: bool) -> void:
 	visible = v
@@ -112,14 +153,18 @@ func _build_bg() -> void:
 	if tex != null:
 		tex_rect.texture = tex
 		tex_rect.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
-		tex_rect.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_COVERED
-	tex_rect.position = Vector2(0, -DESIGN.y * 0.06)
-	tex_rect.size = Vector2(DESIGN.x, DESIGN.y * 1.12)
+		# 原作是把这一整张背景「纵向拉长」铺满屏幕（不是等比裁切）：
+		# 用 KEEP_ASPECT_COVERED 会把下半截深色地面裁掉、露出生硬的横带，看着像背景被截断
+		tex_rect.stretch_mode = TextureRect.STRETCH_SCALE
+	tex_rect.position = Vector2.ZERO
+	tex_rect.size = Vector2(DESIGN.x, DESIGN.y * 1.02)
 	tex_rect.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	_design.add_child(tex_rect)
 	var dim := ColorRect.new()
 	dim.name = "BgDim"
-	dim.color = Color(0.04, 0.03, 0.02, 0.34)
+	# 2026-12-01：压暗从 0.34 降到 0.16 —— 这张背景图下半本来就是深色地面，
+	# 再压一层会让底部栏区域变成一块突兀的灰色横带（背景看起来像被截断）
+	dim.color = Color(0.04, 0.03, 0.02, 0.16)
 	dim.position = Vector2.ZERO
 	dim.size = DESIGN
 	dim.mouse_filter = Control.MOUSE_FILTER_IGNORE
@@ -173,6 +218,14 @@ func _build_grid() -> void:
 	_grid.size = Vector2(CLIP.size.x, 0)
 	_grid.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	_clip.add_child(_grid)
+	# 已结识 / 未结识之间的分隔标题（原作同款）
+	_title_lbl = PartsKit.label(" 未结识的挚友 ", Rect2(0, 0, CLIP.size.x, TITLE_H), 26, Color("#e8d7a8"), HORIZONTAL_ALIGNMENT_CENTER)
+	_title_lbl.name = "LockedTitle"
+	_title_lbl.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
+	_title_lbl.add_theme_color_override("font_outline_color", Color(0.16, 0.10, 0.05))
+	_title_lbl.add_theme_constant_override("outline_size", 6)
+	_title_lbl.visible = false
+	_grid.add_child(_title_lbl)
 
 func _circle_style(color: Color) -> StyleBoxFlat:
 	var sb := StyleBoxFlat.new()
@@ -186,43 +239,46 @@ func _create_card() -> Control:
 	card.size = CARD
 	card.mouse_filter = Control.MOUSE_FILTER_STOP
 
-	# 圆底：深色圆（立绘没到之前先有个底）
-	if _disc_style == null:
-		_disc_style = _circle_style(Color(0.10, 0.06, 0.05, 0.88))
-		_disc_style.border_color = Color(0.55, 0.42, 0.24, 0.9)
-		_disc_style.set_border_width_all(2)
+	# 圆底：整圆铺品质色背景（颜色在 _bind_card 里按品质刷）
+	var dsb_card := _circle_style(Color(0.10, 0.06, 0.05, 1.0))
 	var disc := Panel.new()
 	disc.name = "Disc"
-	disc.position = Vector2.ZERO
-	disc.size = Vector2(DISC, DISC)
-	disc.add_theme_stylebox_override("panel", _disc_style)
+	disc.position = Vector2(DISC_OFF - DISC_PAD, DISC_OFF - DISC_PAD)
+	disc.size = Vector2(DISC + DISC_PAD * 2.0, DISC + DISC_PAD * 2.0)
+	disc.add_theme_stylebox_override("panel", dsb_card)
 	disc.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	card.add_child(disc)
 
-	# 立绘（friends_round 是现成的圆形立绘，直接盖住圆底）
+	# 立绘：friends_half 的透明半身像，铺满圆底 —— 人物轮廓外自然透出品质色背景（原作同款）
 	var pic := TextureRect.new()
 	pic.name = "Pic"
-	pic.position = Vector2.ZERO
+	pic.position = Vector2(DISC_OFF, DISC_OFF)
 	pic.size = Vector2(DISC, DISC)
 	pic.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
 	pic.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_COVERED
 	pic.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	card.add_child(pic)
 
-	# 品质圆环（原件是一圈细发光边，颜色随品质）
+	# 最外圈细金边（与品质无关，固定金色）。
+	# 注意：StyleBoxFlat 的 border_color 首次赋值会重建圆角描边几何（实测 ~25ms），
+	# 这里建卡时设一次，_bind_card 里绝不重复设置，否则滚动时每张新卡都要卡 25ms。
 	var ring := Panel.new()
 	ring.name = "Ring"
-	ring.position = Vector2(-7, -7)
-	ring.size = Vector2(DISC + 14.0, DISC + 14.0)
+	ring.position = Vector2(DISC_OFF - DISC_PAD, DISC_OFF - DISC_PAD)
+	ring.size = Vector2(DISC + DISC_PAD * 2.0, DISC + DISC_PAD * 2.0)
+	var rsb := _circle_style(Color(0, 0, 0, 0))
+	rsb.set_border_width_all(1)
+	rsb.border_color = Color("#e6c98a")
+	ring.add_theme_stylebox_override("panel", rsb)
 	ring.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	card.add_child(ring)
 
-	# 锁定遮罩（未解锁的挚友压暗）
-	var mask := ColorRect.new()
+	# 锁定遮罩（未解锁的挚友压暗；圆形，避免盖出方形色块）
+	var mask := Panel.new()
 	mask.name = "Mask"
-	mask.color = Color(0.05, 0.04, 0.03, 0.62)
-	mask.position = Vector2.ZERO
+	mask.position = Vector2(DISC_OFF, DISC_OFF)
 	mask.size = Vector2(DISC, DISC)
+	mask.add_theme_stylebox_override("panel", _circle_style(Color(0.05, 0.04, 0.03, 0.55)))
 	mask.visible = false
 	mask.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	card.add_child(mask)
@@ -230,7 +286,7 @@ func _create_card() -> Control:
 	# 竖排名签（米色签 + 深色字），贴在圆的右上
 	var plaque := Panel.new()
 	plaque.name = "Plaque"
-	plaque.position = Vector2(274, 40)
+	plaque.position = Vector2(262, 40)
 	plaque.size = Vector2(38, 176)
 	var psb := StyleBoxFlat.new()
 	psb.bg_color = Color("#ece0bd")
@@ -247,7 +303,7 @@ func _create_card() -> Control:
 	# 名签顶端红点（有关系待办时原件会亮）
 	var dot := Panel.new()
 	dot.name = "Dot"
-	dot.position = Vector2(280, 24)
+	dot.position = Vector2(268, 24)
 	dot.size = Vector2(26, 26)
 	if _dot_style == null:
 		_dot_style = _circle_style(Color("#e0413a"))
@@ -261,7 +317,7 @@ func _create_card() -> Control:
 	# 底部胶囊：❤ 友好  🌸 才华
 	var pill := Panel.new()
 	pill.name = "Pill"
-	pill.position = Vector2(14, 272)
+	pill.position = Vector2(14, 258)
 	pill.size = Vector2(300, 44)
 	if _pill_style == null:
 		_pill_style = StyleBoxFlat.new()
@@ -287,48 +343,101 @@ func _create_card() -> Control:
 				_on_card_pressed(card))
 	return card
 
-func _ensure_card(idx: int) -> Control:
-	while _cards.size() <= idx:
+func _ensure_pool(n: int) -> void:
+	while _cards.size() < n:
 		var card := _create_card()
 		_grid.add_child(card)
 		_cards.append(card)
-	return _cards[idx] as Control
 
-# ---------------- 品质筛选行 ----------------
+## 计算每张卡的槽位：已解锁按网格在前，未解锁排在「未结识的挚友」标题之后
+func _compute_slots() -> void:
+	_slots.clear()
+	_title_y = -1.0
+	var u := 0
+	for row in _shown:
+		if not bool(row.get("locked", false)):
+			u += 1
+	var r1 := int(ceil(float(u) / 2.0))
+	var total := _shown.size()
+	if u < total:
+		_title_y = float(r1) * STEP_Y
+	var y_locked := float(r1) * STEP_Y + TITLE_H
+	var iu := 0
+	var il := 0
+	for i in range(total):
+		if bool(_shown[i].get("locked", false)):
+			_slots.append({"y": y_locked + float(il / 2) * STEP_Y, "col": il % 2, "idx": i})
+			il += 1
+		else:
+			_slots.append({"y": float(iu / 2) * STEP_Y, "col": iu % 2, "idx": i})
+			iu += 1
+
+## 只给可见区（上下各留 1 行缓冲）分配卡片，滚动时复用；117 张卡不再一次性创建
+func _layout_cards() -> void:
+	if _grid == null:
+		return
+	var top := -_scroll_y - STEP_Y
+	var bottom := -_scroll_y + CLIP.size.y + STEP_Y
+	var need := 0
+	for s in _slots:
+		var y := float(s["y"])
+		if y > bottom or y + STEP_Y < top:
+			continue
+		_ensure_pool(need + 1)
+		var card := _cards[need] as Control
+		need += 1
+		card.visible = true
+		card.position = Vector2(float(s["col"]) * STEP_X, y)
+		var row: Dictionary = _shown[int(s["idx"])]
+		var sig := str(row.get("id", "")) + "|" + str(row.get("locked", false)) + "|" + str(_quality_of(row))
+		if str(card.get_meta("sig", "")) != sig:
+			card.set_meta("sig", sig)
+			_bind_card(card, row)
+	for i in range(need, _cards.size()):
+		(_cards[i] as Control).visible = false
+	if _title_lbl != null:
+		_title_lbl.visible = _title_y >= top and _title_y <= bottom
+		_title_lbl.position = Vector2(0, _title_y)
+
+# ---------------- 职业筛选行（全 + 士农工商侠） ----------------
 
 func _build_filter_row() -> void:
-	var defs: Array = [
-		{"label": "全", "quality": -1},
-		{"label": "", "quality": 2},
-		{"label": "", "quality": 3},
-		{"label": "", "quality": 4},
-		{"label": "", "quality": 5},
-		{"label": "", "quality": 6},
-	]
-	for i in range(defs.size()):
-		var d: Dictionary = defs[i]
-		var q := int(d["quality"])
-		var cx := 193.0 + float(i) * 57.0
-		var btn := _click_area(Rect2(cx, 1068, 52, 52), _on_filter.bind(q))
+	# 2026-12-01：原件底部就是「全 + 五个职业」六个金环圆钮，不是品质筛选
+	var cats: Array = [""]
+	cats.append_array(CAREER_ORDER)
+	var bubble := 58.0
+	var step := 62.0
+	var x0 := 154.0
+	for i in range(cats.size()):
+		var cat := str(cats[i])
+		var btn := _click_area(Rect2(x0 + float(i) * step, BOTTOM_Y, bubble, bubble), _on_filter.bind(cat))
 		var ring := Panel.new()
 		ring.name = "Ring"
-		ring.size = Vector2(52, 52)
+		ring.size = Vector2(bubble, bubble)
 		var sb := _circle_style(Color(0.12, 0.08, 0.05, 0.85))
 		sb.set_border_width_all(3)
-		sb.border_color = GOLD if q < 0 else Color(QUALITY_COLORS.get(q, Color("#9aa0a6")))
+		sb.border_color = GOLD if cat == "" else GOLD_DIM
 		ring.add_theme_stylebox_override("panel", sb)
 		ring.mouse_filter = Control.MOUSE_FILTER_IGNORE
 		btn.add_child(ring)
-		if q < 0:
-			btn.add_child(PartsKit.label("全", Rect2(0, 0, 52, 52), 24, GOLD))
-		else:
-			var qs := "res://assets/parts/Basic3/imgQuality" + str(q + 1) + ".png"
-			if PartsKit.has_part("Basic3/imgQuality" + str(q + 1)):
-				btn.add_child(PartsKit.img("Basic3/imgQuality" + str(q + 1), Rect2(9, 9, 34, 34)))
+		if cat == "":
+			if PartsKit.has_part("Basic/imgOccupation0"):
+				btn.add_child(PartsKit.img("Basic/imgOccupation0", Rect2(4, 4, bubble - 8.0, bubble - 8.0)))
 			else:
-				btn.add_child(PartsKit.label(str(QUALITY_NAMES[q]).substr(0, 1), Rect2(0, 0, 52, 52), 22, BEIGE))
+				btn.add_child(PartsKit.label("全", Rect2(0, 0, bubble, bubble), 24, GOLD))
+		else:
+			var tex := PartsKit.file_texture(CAREER_ICONS[cat])
+			if tex != null:
+				var pic := TextureRect.new()
+				pic.texture = tex
+				pic.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
+				pic.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_CENTERED
+				pic.position = Vector2(3, 3)
+				pic.size = Vector2(bubble - 6.0, bubble - 6.0)
+				pic.mouse_filter = Control.MOUSE_FILTER_IGNORE
+				btn.add_child(pic)
 		_design.add_child(btn)
-		_filter_nodes.append({"btn": btn, "ring": ring, "quality": q})
+		_filter_nodes.append({"btn": btn, "ring": ring, "cat": cat})
 
 func _update_filter_style() -> void:
 	for row in _filter_nodes:
@@ -336,37 +445,62 @@ func _update_filter_style() -> void:
 		var sb := ring.get_theme_stylebox("panel") as StyleBoxFlat
 		if sb == null:
 			continue
-		var q := int(row["quality"])
-		var active := q == _filter_quality
-		sb.border_color = (GOLD if q < 0 else Color(QUALITY_COLORS.get(q, Color("#9aa0a6")))) if active else Color(0.35, 0.29, 0.20, 0.9)
-		sb.set_border_width_all(3 if active else 2)
+		var cat := str(row["cat"])
+		var active := cat == _filter_category
+		if active:
+			sb.border_color = GOLD
+			sb.set_border_width_all(4)
+		else:
+			sb.border_color = Color(0.35, 0.29, 0.20, 0.9)
+			sb.set_border_width_all(2)
 
 # ---------------- 底部功能栏 ----------------
 
 func _build_bottom() -> void:
-	# 旅行册（左）
-	_design.add_child(_icon_button("travel", Rect2(18, 1104, 98, 98), Callable()))
-	# 美名录 / 技能加成 / 萍水相逢
-	_design.add_child(_icon_button("minglu", Rect2(150, 1186, 84, 84), Callable()))
-	_design.add_child(_icon_button("jinneng", Rect2(256, 1186, 84, 84), Callable()))
-	_design.add_child(_icon_button("pingshui", Rect2(362, 1186, 84, 84), Callable()))
-	# 精力 + 一键谈心
-	_energy_lbl = PartsKit.label("精力:-", Rect2(470, 1180, 150, 32), 22, BEIGE, HORIZONTAL_ALIGNMENT_LEFT)
+	# 旅行册（左，跨两带的大图标；原件自带「旅行册」字样）
+	_design.add_child(_icon_button("travel", Rect2(14, 1162, 100, 100), Callable()))
+	# 美名录 / 技能加成 / 萍水相逢（下带，一排 72×72 金框钮，与筛选圈左对齐）
+	_design.add_child(_icon_button("minglu", Rect2(148, 1240, 72, 72), Callable()))
+	_design.add_child(_icon_button("jinneng", Rect2(234, 1240, 72, 72), Callable()))
+	_design.add_child(_icon_button("pingshui", Rect2(320, 1240, 72, 72), Callable()))
+	# 精力 + 绿色加号（一键补满，后续接购买）
+	_energy_lbl = PartsKit.label("精力:-", Rect2(438, 1206, 120, 28), 20, BEIGE, HORIZONTAL_ALIGNMENT_LEFT)
 	_design.add_child(_energy_lbl)
-	_auto_box = CheckBox.new()
-	_auto_box.name = "AutoChat"
-	_auto_box.text = "一键谈心"
-	_auto_box.focus_mode = Control.FOCUS_NONE
-	_auto_box.position = Vector2(466, 1216)
-	_auto_box.add_theme_font_size_override("font_size", 22)
-	_auto_box.add_theme_color_override("font_color", BEIGE)
-	_auto_box.add_theme_color_override("font_outline_color", Color(0.16, 0.10, 0.05))
-	_auto_box.add_theme_constant_override("outline_size", 4)
-	_auto_box.toggled.connect(func(pressed: bool) -> void:
-		auto_chat = pressed)
-	_design.add_child(_auto_box)
-	# 谈心大按钮（右）
-	_design.add_child(_icon_button("talk", Rect2(596, 1104, 104, 112), _on_chat_pressed))
+	var plus := _click_area(Rect2(552, 1204, 26, 30), _on_energy_plus)
+	plus.add_child(PartsKit.label("+", Rect2(0, 0, 26, 30), 26, Color("#3ddc84"), HORIZONTAL_ALIGNMENT_CENTER))
+	_design.add_child(plus)
+	# 一键谈心：自绘绿勾（原件是「绿方块 + 白勾」，原生 CheckBox 是黑方框，对不上）
+	_auto_btn = _click_area(Rect2(438, 1240, 148, 40), _on_auto_toggle)
+	var abox := Panel.new()
+	abox.name = "AutoBox"
+	abox.position = Vector2(0, 4)
+	abox.size = Vector2(30, 30)
+	_auto_box_sb = _circle_style(Color(0.10, 0.07, 0.04, 0.9))
+	_auto_box_sb.set_corner_radius_all(5)
+	_auto_box_sb.set_border_width_all(2)
+	_auto_box_sb.border_color = Color(0.45, 0.40, 0.30, 0.9)
+	abox.add_theme_stylebox_override("panel", _auto_box_sb)
+	_auto_btn.add_child(abox)
+	_auto_tick = PartsKit.label("✓", Rect2(0, 2, 30, 30), 22, Color("#3ddc84"), HORIZONTAL_ALIGNMENT_CENTER)
+	_auto_tick.name = "AutoTick"
+	_auto_tick.visible = false
+	_auto_btn.add_child(_auto_tick)
+	_auto_btn.add_child(PartsKit.label("一键谈心", Rect2(38, 4, 120, 32), 20, BEIGE, HORIZONTAL_ALIGNMENT_LEFT))
+	_design.add_child(_auto_btn)
+	# 谈心大按钮（右下）。原件 talk.png 自带红点角标，别再叠一个（会变成两个红点）
+	_design.add_child(_icon_button("talk", Rect2(586, 1150, 112, 120), _on_chat_pressed))
+
+func _on_auto_toggle() -> void:
+	auto_chat = not auto_chat
+	if _auto_tick != null:
+		_auto_tick.visible = auto_chat
+	if _auto_box_sb != null:
+		_auto_box_sb.bg_color = Color(0.10, 0.07, 0.04, 0.9) if not auto_chat else Color(0.16, 0.42, 0.24, 0.95)
+		_auto_box_sb.border_color = Color(0.45, 0.40, 0.30, 0.9) if not auto_chat else Color(0.24, 0.78, 0.46, 1.0)
+
+func _on_energy_plus() -> void:
+	if _c != null:
+		_c._show_success_popup("精力：后续版本开放购买", 2.0, "info")
 
 func _icon_button(key: String, rect: Rect2, cb: Callable) -> Control:
 	var btn := _click_area(rect, cb)
@@ -394,15 +528,19 @@ func refresh(rows: Array) -> void:
 	var total_talent := 0
 	var unlocked := 0
 	for row in rows:
-		if bool(row.get("locked", false)):
-			continue
-		unlocked += 1
-		total_friendly += int(row.get("friendly", 0))
-		total_talent += int(row.get("talent", 0))
-		if _filter_quality >= 0 and _quality_of(row) != _filter_quality:
+		var locked := bool(row.get("locked", false))
+		if not locked:
+			unlocked += 1
+			total_friendly += int(row.get("friendly", 0))
+			total_talent += int(row.get("talent", 0))
+		if _filter_category != "" and _category_of(row) != _filter_category:
 			continue
 		_shown.append(row)
 	_shown.sort_custom(func(a: Dictionary, b: Dictionary) -> bool:
+		var la := bool(a.get("locked", false))
+		var lb := bool(b.get("locked", false))
+		if la != lb:
+			return not la
 		if _sort_talent:
 			return int(a.get("talent", 0)) > int(b.get("talent", 0))
 		return int(a.get("friendly", 0)) > int(b.get("friendly", 0)))
@@ -410,21 +548,27 @@ func refresh(rows: Array) -> void:
 	_stat_friendly.text = "总友好: %d" % total_friendly
 	_stat_talent.text = "总才华: %d" % total_talent
 	_sort_lbl.text = "才华排序" if _sort_talent else "默认排序"
-	var total := _shown.size()
-	for i in range(total):
-		var card := _ensure_card(i)
-		card.visible = true
-		card.position = Vector2(float(i % 2) * STEP_X, float(i / 2) * STEP_Y)
-		_bind_card(card, _shown[i])
-	for i in range(total, _cards.size()):
-		(_cards[i] as Control).visible = false
-	var row_count := int(ceil(float(total) / 2.0))
-	_grid.size = Vector2(CLIP.size.x, float(row_count) * STEP_Y)
+	_compute_slots()
+	var bottom_y := 0.0
+	for s in _slots:
+		bottom_y = maxf(bottom_y, float(s["y"]) + STEP_Y)
+	if _title_y >= 0.0:
+		bottom_y = maxf(bottom_y, _title_y + TITLE_H)
+	_grid.size = Vector2(CLIP.size.x, bottom_y)
 	_scroll_y = 0.0
 	_grid.position = Vector2.ZERO
+	# 品质只算一次，滚动时 _layout_cards 每帧要判 sig，不再逐帧回调 friend_page
+	for row in _shown:
+		row["_q"] = _quality_of(row)
+	_layout_cards()
 	_update_filter_style()
+	_prefetch_cursor = 0
+	if _prefetch_timer != null:
+		_prefetch_timer.start()
 
 func _quality_of(row: Dictionary) -> int:
+	if row.has("_q"):
+		return int(row["_q"])
 	var q := int(row.get("quality", 0))
 	if q > 0:
 		return q
@@ -433,6 +577,19 @@ func _quality_of(row: Dictionary) -> int:
 		return int(_c.friend_page._friend_quality(fid))
 	return 0
 
+## 职业（士/农/工/商/侠）：rows 里带就用，老数据回查 friends 配置
+func _category_of(row: Dictionary) -> String:
+	var cat := str(row.get("category", ""))
+	if cat != "":
+		return cat
+	var fid := str(row.get("id", ""))
+	if _c != null and _c.data != null:
+		if _c.data.friends.has(fid):
+			return str(_c.data.friends[fid].get("category", ""))
+		if _c.data.has_method("get_friend_config"):
+			return str(_c.data.get_friend_config(fid).get("category", ""))
+	return ""
+
 func _bind_card(card: Control, row: Dictionary) -> void:
 	var fid := str(row.get("id", ""))
 	var locked := bool(row.get("locked", false))
@@ -440,21 +597,29 @@ func _bind_card(card: Control, row: Dictionary) -> void:
 	card.set_meta("row", row)
 	card.name = "Card_" + fid
 	var pic := card.get_node("Pic") as TextureRect
-	var path := str(row.get("portrait", ""))
-	if path == "":
-		path = ROUND_DIR + fid + ".png"
-	pic.texture = PartsKit.file_texture(path)
-	pic.visible = pic.texture != null
-	(card.get_node("Mask") as ColorRect).visible = locked
-	var ring := card.get_node("Ring") as Panel
-	var rsb := ring.get_theme_stylebox("panel") as StyleBoxFlat
-	if rsb == null:
-		rsb = _circle_style(Color(0, 0, 0, 0))
-		ring.add_theme_stylebox_override("panel", rsb)
-	rsb.bg_color = Color(0, 0, 0, 0)
-	rsb.set_corner_radius_all(999)
-	rsb.set_border_width_all(4)
-	rsb.border_color = Color(QUALITY_COLORS.get(q, Color("#9aa0a6"))).lightened(0.15)
+	# 列表用 friends_half 的透明半身像：人物轮廓外透出品质色圆底（原作同款）；
+	# 缺失时依次回退圆图、rows 里的 portrait
+	var tex := PartsKit.file_texture(HALF_DIR + fid + ".png")
+	if tex == null:
+		tex = PartsKit.file_texture(ROUND_DIR + fid + ".png")
+	if tex == null:
+		var path := str(row.get("portrait", ""))
+		if path != "":
+			tex = PartsKit.file_texture(path)
+	pic.texture = tex
+	pic.visible = tex != null
+	(card.get_node("Mask") as Panel).visible = locked
+	# 品质色 = 整个圆底的背景色（卓越紫/传奇橙/无双红），半身像的透明处自然透出；
+	# 外圈金边在 _create_card 里一次设好，这里不再碰（改 border_color 要重建圆角几何，很贵）
+	var disc := card.get_node("Disc") as Panel
+	var dsb := disc.get_theme_stylebox("panel") as StyleBoxFlat
+	if dsb != null:
+		var qc := Color(QUALITY_COLORS.get(q, Color("#9aa0a6")))
+		dsb.bg_color = Color(qc.r * 0.72, qc.g * 0.72, qc.b * 0.72, 0.95)
+		dsb.set_border_width_all(0)
+		dsb.border_color = Color(0, 0, 0, 0)
+		dsb.shadow_color = Color(qc.r, qc.g, qc.b, 0.4)
+		dsb.shadow_size = 14
 	var plaque := card.get_node("Plaque") as Panel
 	var psb := plaque.get_theme_stylebox("panel") as StyleBoxFlat
 	var cname := str(row.get("name", ""))
@@ -484,6 +649,10 @@ func _click_area(rect: Rect2, cb: Callable) -> Control:
 	area.mouse_filter = Control.MOUSE_FILTER_STOP
 	area.gui_input.connect(func(ev: InputEvent) -> void:
 		if ev is InputEventMouseButton and ev.pressed and int(ev.button_index) == MOUSE_BUTTON_LEFT:
+			# 2026-12-01：底部旅行册/美名录/技能加成/萍水相逢暂未接线（传空 Callable），
+			# 空 Callable 直接 call() 会抛 null 实例错误，这里显式守卫，点了只是无反应
+			if not cb.is_valid():
+				return
 			cb.call())
 	return area
 
@@ -508,7 +677,11 @@ func _input(event: InputEvent) -> void:
 		if not _dragging and absf(dy) > 10.0:
 			_dragging = true
 		if _dragging:
-			_apply_scroll(_drag_base + dy)
+			# 拖动量是视口像素，_scroll_y 是设计稿坐标：除以当前缩放，内容才会严格跟手
+			var k := 1.0
+			if _design != null and _design.scale.y > 0.001:
+				k = 1.0 / _design.scale.y
+			_apply_scroll(_drag_base + dy * k)
 
 func _scroll(dir: float) -> void:
 	_apply_scroll(_scroll_y + dir * -160.0)
@@ -517,6 +690,7 @@ func _apply_scroll(want: float) -> void:
 	var max_scroll := maxf(0.0, _grid.size.y - CLIP.size.y)
 	_scroll_y = clampf(want, -max_scroll, 0.0)
 	_grid.position.y = _scroll_y
+	_layout_cards()
 
 func _on_back() -> void:
 	if on_back.is_valid():
@@ -530,8 +704,8 @@ func _on_sort() -> void:
 	_sort_talent = not _sort_talent
 	refresh(_rows)
 
-func _on_filter(q: int) -> void:
-	_filter_quality = q
+func _on_filter(cat: String) -> void:
+	_filter_category = cat
 	refresh(_rows)
 
 func _on_chat_pressed() -> void:

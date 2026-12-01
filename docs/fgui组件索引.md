@@ -1,5 +1,7 @@
 # FGUI 原件组件索引（自动生成，勿手改）
 
+> **⚠️ 2026-12-01：仅作史料。** FairyGUI 运行时与原件包已删除，下表所有 `assets/fgui/*.fui` 路径都已不存在，`FguiPage.open()` 不可用；现行页面层见 `docs/页面清单.md` 开头的说明与 `ui/kit/parts_kit.gd`。
+
 > 由 `generated/fairygui/**/*.gd`（FairyGUI Godot 代码生成产物）自动提取。**813 个组件 = 原作 UI 已全部拆好、子节点已命名绑定**，页面只需 `FguiPage.open()` 加载原件 + 填数据，不需要重画控件。
 
 | 项 | 值 |

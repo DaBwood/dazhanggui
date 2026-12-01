@@ -1,7 +1,7 @@
 extends Control
 ## 挚友详情页（零件库原生版，2026-12-01）
 ## 对照原件：模拟器 8.4.3.520 挚友详情（大立绘 + 竖排名签 + 左侧四钮 + 右下两钮 + 底部礼物栏）
-## 接口与 friend_detail_fgui_view.gd 完全一致：ensure_built / set_friend / set_gifts / refresh_stats
+## 接口口径：ensure_built / set_friend / set_gifts / refresh_stats
 ##                                   + on_back / on_tab / on_send(gift_id, batch)
 
 const DESIGN := Vector2(750, 1334)

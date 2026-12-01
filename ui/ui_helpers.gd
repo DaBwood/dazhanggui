@@ -22,7 +22,7 @@ var _hero_float_state := {"tween": null, "display": 0.0, "target": 0}   # 【新
 
 # 【改】弹窗统一批次（2026-11-03 第七章）：窗框素材换回原作 Basic3.Frame1 的 NinePatchRect 原件（747×600），
 #      预缩放成 576×463 入库 popup_frame_uni.png；匾/飞檐/底座/绿植全部烘焙进整图，不再叠贴片，只剩右上灯笼一张
-# 【改】2026-11-04 用户拍板：统一窗尺寸改成和「仪容技能」窗（ui/pages/friend_looks_fgui_view.gd，实测 600×625）一样大。
+# 【改】2026-11-04 用户拍板：统一窗尺寸改成和「仪容技能」窗（ui/pages/friend_looks_kit.gd，实测 600×625）一样大。
 #      原 576×760 竖向几乎铺满整屏、短内容大片留白；内容超出固定窗时改「上下滚动（滚动条一律隐藏）」，
 #      不再等比缩放整窗（缩放会把字缩糊）。实现见本文件 PopupScrollPanel。
 const POPUP_W := 576.0        # 统一窗宽（600 宽逻辑视口下的固定值；更窄视口按 vs.x-16 再收）

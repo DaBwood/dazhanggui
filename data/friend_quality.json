@@ -588,6 +588,237 @@
 			"occupation": 2,
 			"intimacy": 300,
 			"glamour": 300
+		},
+		"cai_yao_nv": {
+			"beauty_id": 0,
+			"quality": 3,
+			"occupation": 2,
+			"intimacy": 150,
+			"glamour": 150
+		},
+		"cao_yuan_nvhai": {
+			"beauty_id": 0,
+			"quality": 3,
+			"occupation": 5,
+			"intimacy": 150,
+			"glamour": 150
+		},
+		"change": {
+			"beauty_id": 0,
+			"quality": 4,
+			"occupation": 5,
+			"intimacy": 300,
+			"glamour": 300
+		},
+		"cu_ju_nv": {
+			"beauty_id": 0,
+			"quality": 3,
+			"occupation": 3,
+			"intimacy": 150,
+			"glamour": 150
+		},
+		"dou_fu_nv": {
+			"beauty_id": 0,
+			"quality": 3,
+			"occupation": 3,
+			"intimacy": 150,
+			"glamour": 150
+		},
+		"hong_niangzi": {
+			"beauty_id": 0,
+			"quality": 3,
+			"occupation": 5,
+			"intimacy": 150,
+			"glamour": 150
+		},
+		"hong_ying": {
+			"beauty_id": 0,
+			"quality": 3,
+			"occupation": 1,
+			"intimacy": 150,
+			"glamour": 150
+		},
+		"hua_zhao": {
+			"beauty_id": 0,
+			"quality": 4,
+			"occupation": 2,
+			"intimacy": 300,
+			"glamour": 300
+		},
+		"huan_xi": {
+			"beauty_id": 0,
+			"quality": 4,
+			"occupation": 5,
+			"intimacy": 300,
+			"glamour": 300
+		},
+		"jiang_men_nvzi": {
+			"beauty_id": 0,
+			"quality": 3,
+			"occupation": 5,
+			"intimacy": 150,
+			"glamour": 150
+		},
+		"jian_wuzhe": {
+			"beauty_id": 0,
+			"quality": 3,
+			"occupation": 5,
+			"intimacy": 150,
+			"glamour": 150
+		},
+		"jing_an": {
+			"beauty_id": 0,
+			"quality": 3,
+			"occupation": 1,
+			"intimacy": 150,
+			"glamour": 150
+		},
+		"jingwei": {
+			"beauty_id": 0,
+			"quality": 4,
+			"occupation": 1,
+			"intimacy": 300,
+			"glamour": 300
+		},
+		"jun_zhu": {
+			"beauty_id": 0,
+			"quality": 3,
+			"occupation": 1,
+			"intimacy": 150,
+			"glamour": 150
+		},
+		"lang_zi": {
+			"beauty_id": 0,
+			"quality": 3,
+			"occupation": 5,
+			"intimacy": 150,
+			"glamour": 150
+		},
+		"li_shishi": {
+			"beauty_id": 0,
+			"quality": 3,
+			"occupation": 4,
+			"intimacy": 150,
+			"glamour": 150
+		},
+		"lie_ren": {
+			"beauty_id": 0,
+			"quality": 3,
+			"occupation": 5,
+			"intimacy": 150,
+			"glamour": 150
+		},
+		"ma_ma": {
+			"beauty_id": 0,
+			"quality": 3,
+			"occupation": 2,
+			"intimacy": 150,
+			"glamour": 150
+		},
+		"mai_san_nv": {
+			"beauty_id": 0,
+			"quality": 3,
+			"occupation": 4,
+			"intimacy": 150,
+			"glamour": 150
+		},
+		"mi_tan": {
+			"beauty_id": 0,
+			"quality": 3,
+			"occupation": 5,
+			"intimacy": 150,
+			"glamour": 150
+		},
+		"nvwa": {
+			"beauty_id": 0,
+			"quality": 4,
+			"occupation": 2,
+			"intimacy": 300,
+			"glamour": 300
+		},
+		"pi_pa_nv": {
+			"beauty_id": 0,
+			"quality": 3,
+			"occupation": 4,
+			"intimacy": 150,
+			"glamour": 150
+		},
+		"qi_guang": {
+			"beauty_id": 0,
+			"quality": 4,
+			"occupation": 4,
+			"intimacy": 300,
+			"glamour": 300
+		},
+		"san_shengmu": {
+			"beauty_id": 0,
+			"quality": 4,
+			"occupation": 2,
+			"intimacy": 300,
+			"glamour": 300
+		},
+		"sha_lan": {
+			"beauty_id": 0,
+			"quality": 4,
+			"occupation": 4,
+			"intimacy": 300,
+			"glamour": 300
+		},
+		"shu_xiang_nv": {
+			"beauty_id": 0,
+			"quality": 3,
+			"occupation": 1,
+			"intimacy": 150,
+			"glamour": 150
+		},
+		"tushanshi": {
+			"beauty_id": 0,
+			"quality": 4,
+			"occupation": 3,
+			"intimacy": 300,
+			"glamour": 300
+		},
+		"wanghou_fuhao": {
+			"beauty_id": 0,
+			"quality": 4,
+			"occupation": 2,
+			"intimacy": 300,
+			"glamour": 300
+		},
+		"wu_nv": {
+			"beauty_id": 0,
+			"quality": 3,
+			"occupation": 1,
+			"intimacy": 150,
+			"glamour": 150
+		},
+		"xi_zi": {
+			"beauty_id": 0,
+			"quality": 3,
+			"occupation": 4,
+			"intimacy": 150,
+			"glamour": 150
+		},
+		"xiao_shijie": {
+			"beauty_id": 0,
+			"quality": 3,
+			"occupation": 1,
+			"intimacy": 150,
+			"glamour": 150
+		},
+		"zhen_xian_nv": {
+			"beauty_id": 0,
+			"quality": 3,
+			"occupation": 3,
+			"intimacy": 150,
+			"glamour": 150
+		},
+		"zhu_sha": {
+			"beauty_id": 0,
+			"quality": 3,
+			"occupation": 2,
+			"intimacy": 150,
+			"glamour": 150
 		}
 	}
 }

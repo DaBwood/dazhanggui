@@ -1,5 +1,7 @@
 # UI 路线 spike：FairyGUI in Godot（2 天）
 
+> **⚠️ 2026-12-01：本文仅作决策史料。** spike 当年的结论「换 UI 层、走原件直载」已作废——FairyGUI 运行时（`addons/fairygui`）与原件包（`assets/fgui`）已整体删除，现行页面层是 `ui/kit/parts_kit.gd` + 原生 `Control`。下文的开分支、拷插件步骤不可再照做。
+
 > 目的：回答一个问题——**要不要为了 FairyGUI 换引擎？**
 > 结论先行：**不换引擎，先花 2 天把 FairyGUI 接进 Godot 试一页。** 通过就换 UI 层，不通过就回 B3 的 Godot 页面壳。
 > 背景：Godot 4.7 已有一个纯 GDScript 的 FairyGUI 运行时（[citizenll/FairyGUI-godot](https://github.com/citizenll/FairyGUI-godot)，MIT，0.4.0，2026-07 上架 Asset Library）。

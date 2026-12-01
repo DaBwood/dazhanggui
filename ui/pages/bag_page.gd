@@ -21,13 +21,8 @@ const SINGLE_USE_TYPES: Array = ["hero_box", "friend_box", "wushuang_cuzhi_box",
 
 # 【新增】背包底部栏当前页（2026-09-10 商会第二批）：item=物品 compose=合成
 
-# 【新增】2026-11-01 背包复刻并入：默认显示原作 FairyGUI 整窗（ui/pages/bag_fgui_view.gd），
-# 右上「旧版」钮可切回旧版功能背包（道具使用/合成选择器全部保留）；"fgui"=原作整窗 "legacy"=旧版
-var _fgui: BagFguiView = null
-
 # 【新增 2026-12-01】零件库原生版（ui/pages/bag_kit.gd）：布局照抄原作 Bag/Main，
-# 美术全部来自 assets/parts 下的普通 PNG，不再依赖 FairyGUI 运行时（_fgui 分支保留作回退）。
-const USE_KIT_BAG := true
+# 美术全部来自 assets/parts 下的普通 PNG，不再依赖 FairyGUI 运行时。
 const BagKitScript = preload("res://ui/pages/bag_kit.gd")
 var _kit: Control = null
 
@@ -64,37 +59,23 @@ func _init(p_c):
 
 # ============ 以下为原 game_controller.gd 搬迁函数（逻辑未改，仅根节点访问加了 c. 前缀） ============
 
-# 【新增 2026-11-01】离开背包页时收尾：原作整窗是挂在根节点上的覆盖层（不是 BagPage 子节点），
-# 必须显式隐藏，否则回府邸还顶着背包窗。顶栏/底栏不再隐藏，无需还原。
+# 【新增 2026-11-01】离开背包页时收尾：显式关闭整窗，否则回府邸还顶着背包窗。
 func leave_fgui() -> void:
 	if _kit != null:
 		_kit.call("close")
-	if _fgui != null:
-		_fgui.set_visible(false)
 
 func generate_bag_list():
 	if not c.has_node("PageContainer/BagPage"): return
 	var bag_page = c.get_node("PageContainer/BagPage")
 
-	# 背包页＝原作 FairyGUI 整窗（2026-11-01 起旧版功能背包已删除，不再有双模式切换）
-	# 懒建口径：仅背包页可见时才加载五包+建整窗（_enter_game 启动期调用时页面未显示，跳过不白付加载）
+	# 背包页＝零件库整窗（2026-12-01 起；FGUI 运行时已下线）
+	# 懒建口径：仅背包页可见时才建整窗（_enter_game 启动期调用时页面未显示，跳过不白付构建）
 	if not bag_page.visible:
 		return
-	if USE_KIT_BAG:
-		if _kit == null:
-			_kit = BagKitScript.new()
-			_kit.call("setup", c)
-		_kit.call("open", bag_page)
-		return
-	if _fgui == null:
-		_fgui = BagFguiView.new(c)
-	if _fgui.ensure_built(bag_page):
-		# 整窗挂根节点后不会被页面显隐带着走，进背包必须显式显示
-		_fgui.set_visible(true)
-		_fgui.refresh_items()
-		return
-	# 加载失败兜底：旧版背包已删，只能明确提示（不再静默留空白页）
-	c._show_success_popup("原作背包界面加载失败，请检查 assets/fgui 下的五个包", 0.0, "warn")
+	if _kit == null:
+		_kit = BagKitScript.new()
+		_kit.call("setup", c)
+	_kit.call("open", bag_page)
 
 
 # 【新增】底部栏切换
@@ -192,7 +173,7 @@ func _on_cos_detail_go(hero_id: String):
 		c.costume_view.show_hero_costume_popup(hero_id)
 
 
-# 在 FGUI 的点击回调栈里同步建会明显顿一下；延迟一帧既不丢操作，点击帧也不再卡。
+# 在点击回调栈里同步建会明显顿一下；延迟一帧既不丢操作，点击帧也不再卡。
 func _show_item_detail_popup(item_id: String):
 	_show_item_detail_popup_now.call_deferred(item_id)
 

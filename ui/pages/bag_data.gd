@@ -2,9 +2,8 @@ class_name BagData
 extends RefCounted
 
 ## 背包数据整理（零件库版 2026-12-01）
-## 只做「背包里有什么、每格显示什么」，不碰任何 UI。FGUI 版（ui/pages/bag_fgui_view.gd）
-## 里同样的逻辑内联在渲染函数里，这里抽出来给零件库版用；FGUI 版验收下线后即成为唯一实现。
-## 数据口径与 FGUI 版逐条对齐（同一套 ITEM_CONFIG / item_icon_map / costume_configs）。
+## 只做「背包里有什么、每格显示什么」，不碰任何 UI；零件库版与旧 FGUI 版共用同一份口径。
+## 数据口径与旧版逐条对齐（同一套 ITEM_CONFIG / item_icon_map / costume_configs）。
 
 const COS_PREFIX := "cos:"                              # 背包里服装道具的伪 id 前缀
 const ITEM_ICON_DIR := "res://assets/items/icons/"       # 道具图标库（原作 6 位图标 id 命名）

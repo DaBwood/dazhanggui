@@ -11,7 +11,6 @@ extends RefCounted
 #   res://assets/portraits/heroes/{hero_id}.png                 门客立绘（预留）
 #   res://assets/portraits/friends_cos/{friend_id}_{cos_id}.png 挚友服装立绘（预留）
 #   res://assets/portraits/heroes_cos/{hero_id}_{cos_id}.png    门客服装立绘（预留）
-const USE_KIT_FRIEND := true
 const PORTRAIT_DIR_FRIENDS := "res://assets/portraits/friends/"
 # 【新增 2026-11-04】技能/职业图标：职业图标 256×256（带金环，原作用在店铺技能格），
 # 技能图标 119×119（原件 BeautySkill 图集抠出来的圆形技能图，自带金环+圆形底）
@@ -40,24 +39,7 @@ func _init(p_c):
 	data = p_c.data
 
 # ============ generate_friend_page：列表页不变，详情页重构 ============
-# 从 FGUI 包里取一张图当按钮图标（找不到就返回 null，按钮退回纯文字）
-func _pkg_icon(pkg_name: String, item_name: String) -> Texture2D:
-	var pk := FGUIPackage.get_by_name(pkg_name)
-	if pk == null:
-		FGUIPackage.add_package("res://assets/fgui/%s.fui" % pkg_name)
-		pk = FGUIPackage.get_by_name(pkg_name)
-	if pk == null:
-		return null
-	var asset: Variant = pk.get_item_asset_by_name(item_name)
-	return asset as Texture2D if asset is Texture2D else null
-
-
-# 图标按钮：Button 里塞 HBox(TextureRect + Label)——Button.icon 在这套主题下会被吃掉
-func _icon_button(text: String, pkg: String, item_name: String) -> Button:
-	return _make_icon_button(text, _pkg_icon(pkg, item_name))
-
-
-## 直接拿 res:// 贴图做按钮图标（新画的图都走这条，不再依赖 FGUI 包）
+## 直接拿 res:// 贴图做按钮图标（新画的图都走这条）
 func _texture_button(text: String, tex_path: String) -> Button:
 	var tex: Texture2D = null
 	if tex_path != "" and ResourceLoader.exists(tex_path):
@@ -136,15 +118,15 @@ func generate_friend_page():
 	grid.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	scroll.add_child(grid)
 
-	# --- 圆形挚友列表（2026-12-01 起默认走零件库原生版；USE_KIT_FRIEND=false 可回退 FGUI）---
-	var fv_script: GDScript = load("res://ui/pages/friend_list_kit.gd") if USE_KIT_FRIEND else load("res://ui/pages/friend_fgui_view.gd")
+	# --- 圆形挚友列表（2026-12-01 起零件库原生版；FGUI 运行时已下线）---
+	var fv_script: GDScript = load("res://ui/pages/friend_list_kit.gd")
 	if fv_script != null:
 		_friend_fgui = fv_script.new(c)
 		_friend_fgui.name = "FriendFguiView"
 		_friend_fgui.size_flags_vertical = Control.SIZE_EXPAND_FILL
 		list_view.add_child(_friend_fgui)
 		_friend_fgui.ensure_built(page)
-		scroll.visible = false          # 旧文字列表隐藏，只留 FGUI 版
+		scroll.visible = false          # 旧文字列表隐藏，只留零件库版
 		_friend_fgui.on_back = func(): c.switch_page("mansion")
 		_friend_fgui.on_chat = func(): on_chat_with_friend.call()
 		_friend_fgui.on_pick = func(row: Dictionary):
@@ -168,7 +150,7 @@ func generate_friend_page():
 		fbtn.custom_minimum_size = Vector2(0, 56)
 		fbtn.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 		fbar.add_child(fbtn)
-	fbar.visible = false      # 底部操作栏改由 FriendFguiView 按原作布局绘制
+	fbar.visible = false      # 底部操作栏改由 Friend 列表零件库版按原作布局绘制
 
 	# 谈心操作区（谈心只在列表页全局谈，单个挚友的互动走详情页「游玩」标签）
 	var chat_op = HBoxContainer.new()
@@ -176,9 +158,9 @@ func generate_friend_page():
 	chat_op.alignment = BoxContainer.ALIGNMENT_CENTER
 	chat_op.add_theme_constant_override("separation", 12)
 	list_view.add_child(chat_op)
-	chat_op.visible = false   # 同上：心力/一键谈心/谈心大按钮已移入 FGUI 底部栏
+	chat_op.visible = false   # 同上：心力/一键谈心已移入零件库底部栏
 
-	var chat_btn := _icon_button("谈心", "Basic", "chatIcon2")
+	var chat_btn := _texture_button("谈心", "")
 	chat_btn.name = "ChatBtn"
 	chat_btn.custom_minimum_size = Vector2(190, 52)
 	chat_btn.pressed.connect(on_chat_with_friend)
@@ -356,13 +338,15 @@ func update_friend_page():
 		for fid in ids:
 			var f = data.friends[fid]
 			rows.append({"id": fid, "name": f.name, "portrait": "res://assets/portraits/friends_half/%s.png" % fid,
-				"friendly": int(f.friendly), "talent": int(f.talent), "locked": false})
+				"friendly": int(f.friendly), "talent": int(f.talent), "locked": false,
+				"category": str(f.get("category", ""))})
 		for fid in data.get_all_friend_ids():
 			if data.friends.has(fid): continue
 			var cfg = data.get_friend_config(fid)
 			rows.append({"id": fid, "name": str(cfg.get("name", "未知")),
 				"portrait": "res://assets/portraits/friends_half/%s.png" % fid,
-				"friendly": 0, "talent": 0, "locked": true, "vip": int(data.get_friend_unlock_vip(fid))})
+				"friendly": 0, "talent": 0, "locked": true, "vip": int(data.get_friend_unlock_vip(fid)),
+				"category": str(cfg.get("category", ""))})
 		_friend_fgui.refresh(rows)
 		_friend_fgui.set_energy(data.energy, data.friend_system.get_energy_cap())
 
@@ -449,9 +433,9 @@ func show_friend_detail(friend_id: String):
 	var page = c.get_node("PageContainer/FriendPage")
 	page.get_node("ListView").visible = false
 	c._set_bars_visible(false)  # 【新增】进入详情页：隐藏顶栏底栏，立绘全屏
-	# 【新增】FGUI 详情页（静态首屏，叠在旧详情之上，旧页暂时隐藏）
+	# 【新增】零件库原生详情页（静态首屏，叠在旧详情之上，旧页暂时隐藏）
 	if _friend_detail_fgui == null:
-		_friend_detail_fgui = load("res://ui/pages/friend_detail_kit.gd").new(c) if USE_KIT_FRIEND else load("res://ui/pages/friend_detail_fgui_view.gd").new(c)
+		_friend_detail_fgui = load("res://ui/pages/friend_detail_kit.gd").new(c)
 	if _friend_detail_fgui != null and _friend_detail_fgui.ensure_built(page):
 		var fd = _friend_detail_fgui
 		fd.on_back = func() -> void: hide_friend_detail()
@@ -472,7 +456,7 @@ func show_friend_detail(friend_id: String):
 		fd.size = page.size
 		fd.visible = true
 	page.get_node("FriendDetail").visible = false
-	# 【新增】加载立绘背景（旧详情页用；FGUI 详情自带背景，故加载后立刻隐藏）
+	# 【新增】加载立绘背景（旧详情页用；零件库详情自带背景，故加载后立刻隐藏）
 	_load_friend_portrait(friend_id)
 	page.get_node("PortraitBg").visible = false
 	_update_friend_page_detail()
@@ -505,7 +489,7 @@ func _show_friend_looks() -> void:
 		return
 	var page = c.get_node("PageContainer/FriendPage")
 	if _friend_looks == null:
-		var script_res = load("res://ui/pages/friend_looks_kit.gd") if USE_KIT_FRIEND else load("res://ui/pages/friend_looks_fgui_view.gd")
+		var script_res = load("res://ui/pages/friend_looks_kit.gd")
 		if script_res == null:
 			return
 		_friend_looks = script_res.new(c)
@@ -1523,7 +1507,7 @@ func _on_promote_title():
 
 
 # ============ 底部礼物栏 ============
-## FGUI 详情页的礼物栏数据（6 件礼物 → 图标 + 当前数量）
+## 详情页的礼物栏数据（6 件礼物 → 图标 + 当前数量）
 func _gift_rows() -> Array:
 	var rows: Array = []
 	var ids := ["wood_comb", "rouge", "tong_zan", "yin_erhuan", "xiang_nang", "huarong_xia"]
@@ -1546,7 +1530,7 @@ func _gift_rows() -> Array:
 	return rows
 
 
-## FGUI 详情页点「赠送」：gift_id 空则用第一件有库存的礼物
+## 详情页点「赠送」：gift_id 空则用第一件有库存的礼物
 func _on_fgui_gift(gift_id: String, batch: bool) -> void:
 	if current_friend_id == "":
 		return

@@ -71,14 +71,13 @@ $env:APPDATA = Join-Path $env:TEMP 'dzg_godot_user'
 - 反馈统一 `c._show_success_popup(文本, auto_hide, kind)`：`ok` 金 / `warn` 红。
 - 品质色：普通 `#f2f2f2` / 优秀 `#3498db` / 卓越 `#9b59b6` / 传奇 `#e67e22` / 无双 `#e74c3c`。
 
-### FGUI 原件页（2026-11-04 起，门客两页已签收）
+### 页面层现状（2026-12-01：FGUI 运行时已下线）
 
-- 页面 = 原件整窗：`extends FguiPage`，子类只写 `_bind()`（填字/挂回调/切页签），**不写坐标、不手绘控件**。
-- 点击**只能**走 `on(path, cb)`（内部走 FGUI 自己的 click）；**禁止**用 `Control.gui_input`——原件里一整屏的容器会把原生输入吃掉。回调存 meta、信号只接一次（页面会先 `ensure_built()` 再 `bind_with()`，`_bind()` 跑两遍，焊死旧回调会「关错页」）。
-- 建页时 `_normalize_touch()` 已把除 `FGUIButton` 外的对象全部设为 `touchable=false`；需要点的子件由 `on()` 打开。原件的「点空白关闭」整屏热区（如 `btnCloseSkillDesc`）在对应弹层没打开时必须显式 `touchable=false`，否则整页点不动。
-- 子件名是驼峰：`FguiPage.find()` 认 snake/camel 两种；`FGUIComponent.get_child()` 不转，别直接用。下拉框 `FGUIComboBox` 的显示文字来自 `items[selected]`，不是 `title`。
-- 新增 `class_name` 后要手工往 `.godot/global_script_class_cache.cfg` 追加一条，否则 headless 报 `Could not find base class`。
-- 页面按 `docs/页面清单.md` 签收（原件整窗 + 只绑数据 + 出图对照差异 ≤2）；未签收的入口一律挂「敬请期待」，禁止手搓假页面。
+- `addons/fairygui`（运行时）与 `assets/fgui`（原件包）**已删除**，`project.godot` 的 `[editor_plugins]` 也摘了；门客/挚友/背包三组页面全部走零件库（`ui/kit/parts_kit.gd`）+ 原生 `Control`，宿主页是 `patrons_*_kit.gd` / `friend_*_kit.gd` / `bag_kit.gd`。
+- 宿主脚本里的 `fgui_*` 函数名（`fgui_detail_nav` / `fgui_toggle_batch` / `fgui_set_use_baiye` / `_open_fgui_token` / `_close_fgui_detail`）和 `_fgui_*_payload` 变量名是 kit 版调用的**共用契约**，不是历史包袱，改名要全仓一起改。
+- 原「原件直载」那套（`FguiPage` / `on(path, cb)` / `_normalize_touch()` / 驼峰子件名）只留史料，见 `docs/原件直载法.md`，**不要再按它开新页**。
+- `class_name` 注册只来自 `.godot/global_script_class_cache.cfg`（运行时读它，不会自动重建）：删了它 headless 立刻报 `Could not find type "GameData"`。改动 class_name 后正确做法是删缓存 → 开一次编辑器扫描 → 再跑 headless 冒烟。
+- 页面验收口径仍是 `docs/页面清单.md`（原件整窗 + 只绑数据 + 出图对照差异 ≤2）；未签收入口一律挂「敬请期待」，禁止手搓假页面。
 
 ### 数据与配置
 

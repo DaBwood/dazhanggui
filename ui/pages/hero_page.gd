@@ -48,30 +48,20 @@ var _list_building: bool = false   # 分帧补绑进行中（期间重复进页�
 var _pending_refresh: bool = false # 建卡期间收到刷新请求：建完再全量刷一次
 var _hero_card_h: int = 200        # 本次构建的卡片定高（分帧建卡时复用）
 
-# ── FGUI 原件直载（2026-11-04）：门客列表/详情改用原作整窗（Patrons/Main、Patrons/Info）──
-# 旧手搓页（hero_page.tscn / hero_card.tscn）保留，置 false 可一键回退对照。
-const USE_FGUI_PAGES := true
-# 【2026-12-01 m07499】门客列表改用零件库原生重做（assets/parts 普通 PNG，不走 FGUI 运行时）。
-# 旧 FGUI 版整窗仍保留：USE_KIT_LIST=false 可一键回退对照。
-const USE_KIT_LIST := true
+# ── 零件库原生页（2026-12-01 FGUI 运行时下线）：列表/详情/信物全部是原生 Control + assets/parts ──
 const PatronsListKit = preload("res://ui/pages/patrons_list_kit.gd")
 var _kit_list: Control = null
-# 【2026-12-01 m07995】门客详情同样改用零件库原生重做（框架税为零：加色美术直接 BLEND_MODE_ADD）。
-# FGUI 版整窗保留作对照：USE_KIT_DETAIL=false 可一键回退。
-const USE_KIT_DETAIL := true
+# 【2026-12-01 m07995】门客详情：零件库原生版（框架税为零：加色美术直接 BLEND_MODE_ADD）。
 const PatronsInfoKit = preload("res://ui/pages/patrons_info_kit.gd")
 var _kit_detail: Control = null
-# 【2026-12-01 m08715】门客信物页同样改用零件库原生重做（原件布局 Patrons/Token）。
-# FGUI 版 PatronsTokenPage 保留：USE_KIT_TOKEN=false 可一键回退对照。
-const USE_KIT_TOKEN := true
+# 【2026-12-01 m08715】门客信物页：零件库原生版（原件布局 Patrons/Token）。
 const PatronsTokenKit = preload("res://ui/pages/patrons_token_kit.gd")
 var _kit_token: Control = null
-var _fgui_list: PatronsMainPage = null
-var _fgui_detail: PatronsInfoPage = null
+# 当前详情门客 id（kit 详情/左右翻人/重灌共用；名字沿用 FGUI 时期，勿改名）
 var _fgui_detail_hero: String = ""
-# FGUI 详情页的「连续十次」勾选（原件 tenUpgradeItem 里的复选框），与手搓面板 BatchCheck 同语义
+# 详情页「连续十次」勾选（kit 升级牌），与手搓面板 BatchCheck 同语义
 var _fgui_batch: bool = false
-# 采集开关：FGUI 详情页调 collect_tab_items() 时置真，_fill_* 走到 _render_skill_tab 就只交货不画图
+# 采集开关：kit 详情页调 collect_tab_items() 时置真，_fill_* 走到 _render_skill_tab 就只交货不画图
 var _collect_mode: bool = false
 var _collect_bucket: Array = []
 const FGUI_JOBS: Dictionary = {"士": "士人", "农": "农人", "工": "工人", "商": "商人", "侠": "侠客"}
@@ -93,21 +83,14 @@ func _init(p_c):
 # 背景：门客立绘 69 张原图同步解码 ≈1.4s / 531 MB 显存，原先 _enter_game 无条件建一次，
 # 而默认落地页是府邸 —— 等于每次进游戏都白付一次卡顿。
 func ensure_hero_list():
-	if USE_FGUI_PAGES:
-		_ensure_fgui_list()
-		return
-	if _list_building:
-		return   # 分帧补绑进行中：直接复用，避免重复进页触发全量重绑
-	var built: Node = c.get_node_or_null("PageContainer/HeroPage/HeroScene")
-	if built == null:
-		generate_hero_list()
-	else:
-		update_hero_list()
+	_ensure_kit_list()
 
 func generate_hero_list():
-	if USE_FGUI_PAGES:
-		_ensure_fgui_list()
-		return
+	_ensure_kit_list()
+
+# 手搓版列表构建（hero_page.tscn / hero_card.tscn）：2026-12-01 随 FGUI 运行时下线停用，
+# 保留代码供史料回溯；零件库原生版是唯一入口。
+func _generate_handmade_hero_list():
 	# 配置空兜底（原实现口径）
 	if data._hero_configs.is_empty():
 		print("警告：门客配置为空，尝试重新加载...")
@@ -164,29 +147,12 @@ func generate_hero_list():
 	_set_hero_career(_hero_career)
 	_build_hero_cards_deferred(grid, ordered, first, build_token)
 
-# ============ FGUI 原件直载：门客列表（Patrons/Main）+ 详情（Patrons/Info） ============
-# 口径（2026-11-04）：列表/卡片/详情全部是原作控件，本脚本只灌数据与接线；
-# 手搓版 hero_page.tscn / hero_card.tscn 保留，USE_FGUI_PAGES=false 可回退对照。
-func _ensure_fgui_list() -> void:
+# ============ 零件库原生页：门客列表 / 详情 / 信物（2026-12-01 FGUI 运行时已下线） ============
+# 列表：首次建壳，之后只刷数据（同一份 payload，交互回调一致）
+func _ensure_kit_list() -> void:
 	var host: Control = c.get_node_or_null("PageContainer/HeroPage")
 	if host == null:
 		return
-	if USE_KIT_LIST:
-		_ensure_kit_list(host)
-		return
-	if _fgui_list == null or not is_instance_valid(_fgui_list) or _fgui_list.obj == null or _fgui_list.obj.node == null:
-		for child in host.get_children():
-			child.queue_free()
-		_fgui_list = PatronsMainPage.new(c)
-		if not _fgui_list.ensure_built(host, FguiPage.MODE_PAGE):
-			_fgui_list = null
-			push_error("HeroPage: FGUI 门客列表建失败（Patrons/Main）")
-			return
-	_fgui_list.bind_with(_fgui_list_payload())
-
-
-# 零件库原生列表：首次建壳，之后只刷数据（同一份 payload，交互回调一致）
-func _ensure_kit_list(host: Control) -> void:
 	if _kit_list == null or not is_instance_valid(_kit_list):
 		for child in host.get_children():
 			child.queue_free()
@@ -235,39 +201,11 @@ func _fgui_list_payload() -> Dictionary:
 	return {
 		"heroes": rows,
 		"total_income": data.get_heroes_total_income(),
-		"on_pick": Callable(self, "_open_fgui_detail"),
+		"on_pick": Callable(self, "_open_kit_detail"),
 	}
 
 
-# 点卡 → 原作详情窗（Patrons/Info）。MODE_POPUP 自带变暗底，列表留作背景可见。
-func _open_fgui_detail(hero_id: String) -> void:
-	if USE_KIT_DETAIL:
-		_open_kit_detail(hero_id)
-		return
-	if not data.heroes.has(hero_id):
-		_on_locked_hero_clicked(hero_id)
-		return
-	current_hero_id = hero_id
-	# 详情是原作整屏页：藏列表 + 藏顶栏/底栏（m01485「是个弹窗…还能看到后面的底部栏」）。
-	# 原件整窗自带顶栏/底栏，露着我们手搓的会被看穿。
-	_hide_chrome(true)
-	# 整屏详情期间把整个页面容器藏掉：原件详情背景靠运行时皮肤图，本地缺图会透出手搓列表页
-	var pc: Control = c.get_node_or_null("PageContainer")
-	if pc != null:
-		pc.visible = false
-	_ensure_detail_backdrop()
-	if _fgui_detail == null or not is_instance_valid(_fgui_detail) or _fgui_detail.obj == null:
-		_fgui_detail = PatronsInfoPage.new(c)
-		if not _fgui_detail.ensure_built(c, FguiPage.MODE_FULL):
-			_fgui_detail = null
-			_hide_chrome(false)
-			push_error("HeroPage: FGUI 门客详情建失败（Patrons/Info）")
-			return
-	_fgui_detail_hero = hero_id
-	_fgui_detail.bind_with(_fgui_detail_payload(hero_id))
-
-
-# 零件库原生详情：首次建壳，之后只重灌数据（payload 与 FGUI 版完全同构）
+# 点卡 → 零件库原生详情（原件布局 Patrons/Info）：首次建壳，之后只重灌数据
 func _open_kit_detail(hero_id: String) -> void:
 	if not data.heroes.has(hero_id):
 		_on_locked_hero_clicked(hero_id)
@@ -377,27 +315,12 @@ func fgui_detail_nav(p_dir: int) -> void:
 	var nxt: int = clampi(idx + p_dir, 0, ids.size() - 1)
 	if nxt == idx:
 		return
-	_open_fgui_detail(str(ids[nxt]))
+	_open_kit_detail(str(ids[nxt]))
 
 
-# 信物：原件 Patrons/Token（750×1334 全屏页；m04673 第 4 条「要原作的」）
+# 信物：零件库原生 Patrons/Token（原件布局；2026-12-01 FGUI 运行时下线后为唯一实现）
 # 打开时把门客详情页藏起来但保留实例，关掉信物页再显回来（原作是详情页上覆盖一层）
-var _fgui_token: PatronsTokenPage = null
 func _open_fgui_token(hero_id: String) -> void:
-	if USE_KIT_TOKEN:
-		_open_kit_token(hero_id)
-		return
-	_set_detail_visible(false)
-	if _fgui_token == null or not is_instance_valid(_fgui_token) or _fgui_token.obj == null:
-		_fgui_token = PatronsTokenPage.new(c)
-		if not _fgui_token.ensure_built(c, FguiPage.MODE_FULL):
-			_fgui_token = null
-			push_error("HeroPage: FGUI 信物页建失败（Patrons/Token）")
-			return
-	_fgui_token.bind_with({"hero_id": hero_id, "on_close": Callable(self, "_close_fgui_token")})
-
-
-func _open_kit_token(hero_id: String) -> void:
 	_set_detail_visible(false)
 	if _kit_token == null or not is_instance_valid(_kit_token):
 		_kit_token = PatronsTokenKit.new()
@@ -406,37 +329,23 @@ func _open_kit_token(hero_id: String) -> void:
 
 
 func _close_fgui_token() -> void:
-	if USE_KIT_TOKEN:
-		if _kit_token != null and is_instance_valid(_kit_token):
-			_kit_token.queue_free()
-		_kit_token = null
-		_set_detail_visible(true)
-		return
-	if _fgui_token != null and is_instance_valid(_fgui_token):
-		_fgui_token.close()
-	_fgui_token = null
+	if _kit_token != null and is_instance_valid(_kit_token):
+		_kit_token.queue_free()
+	_kit_token = null
 	_set_detail_visible(true)
 
 
-# 详情页（FGUI 版 / 零件库版）整页显隐：信物页盖在上面时用
+# 详情页整页显隐：信物页盖在上面时用
 func _set_detail_visible(p_vis: bool) -> void:
-	if _fgui_detail != null and is_instance_valid(_fgui_detail) and _fgui_detail.obj != null:
-		_fgui_detail.obj.node.visible = p_vis
 	if _kit_detail != null and is_instance_valid(_kit_detail):
 		_kit_detail.visible = p_vis
 
 
 func _close_fgui_detail() -> void:
 	_hide_chrome(false)
-	if _fgui_token != null and is_instance_valid(_fgui_token):
-		_fgui_token.close()
-	_fgui_token = null
 	if _kit_token != null and is_instance_valid(_kit_token):
 		_kit_token.queue_free()
 	_kit_token = null
-	if _fgui_detail != null and is_instance_valid(_fgui_detail):
-		_fgui_detail.close()
-	_fgui_detail = null
 	# 零件库版：直接销毁节点（它的 _on_close 回调就是本函数，不能再调 close 递归）
 	if _kit_detail != null and is_instance_valid(_kit_detail):
 		_kit_detail.queue_free()
@@ -548,21 +457,21 @@ func _fgui_detail_payload(hero_id: String) -> Dictionary:
 	}
 
 
-# FGUI 详情页的消耗行勾选：只改开关，页面自己重画两行（不重建页面，免得点在自己身上被打断）
+# 详情页的消耗行勾选：只改开关，页面自己重画两行（不重建页面，免得点在自己身上被打断）
 func fgui_set_use_baiye(p_use: bool) -> void:
 	_use_baiye = p_use
 
 
-# 升级是否走十连：FGUI 详情页开着时以页面勾选为准，否则读手搓面板的复选框（两处共用同一份消耗/实扣口径）
+# 升级是否走十连：详情页开着时以页面勾选为准，否则读手搓面板的复选框（两处共用同一份消耗/实扣口径）
 func _is_batch_on() -> bool:
-	if _fgui_detail != null or (_kit_detail != null and is_instance_valid(_kit_detail)):
+	if _kit_detail != null and is_instance_valid(_kit_detail):
 		return _fgui_batch
 	if c.has_node("HeroPanel/RightArtBar/BatchCheck"):
 		return c.get_node("HeroPanel/RightArtBar/BatchCheck").button_pressed
 	return false
 
 
-# FGUI 页面点「连续十次」：切开关后重绑详情（消耗数字、按钮文案都按新口径重算）
+# 详情页点「连续十次」：切开关后重绑详情（消耗数字、按钮文案都按新口径重算）
 func fgui_toggle_batch() -> void:
 	_fgui_batch = not _fgui_batch
 	update_hero_panel()
@@ -668,12 +577,7 @@ func open_hero_panel(hero_id: String):
 		update_hero_panel()
 
 func close_hero_panel():
-	if USE_FGUI_PAGES:
-		_close_fgui_detail()
-		return
-	c.close_popup()
-	current_hero_id = ""
-	update_hero_list()
+	_close_fgui_detail()
 
 # 【第8批新增】确保 HeroPanel 为代码构建的全屏版本
 # 布局v3（2026-08-27 按手绘图重排）：
@@ -707,14 +611,10 @@ func update_hero_panel():
 	# 【改】2026-10-13 面板对账前先置脏收入缓存：根治"先刷面板、后随 update_all_ui 才置脏"的顺序病
 	# （症状：升级后赚钱标签仍旧值，任意二次刷新才冒新值；30+ 处调用点统一在此兜底）
 	HeroData.invalidate_income_cache()
-	if USE_FGUI_PAGES:
-		# 原件详情窗：重灌一次数据即可（不再重建手搓面板）
-		if USE_KIT_DETAIL:
-			if _kit_detail != null and is_instance_valid(_kit_detail) and _fgui_detail_hero != "":
-				_kit_detail.open(_kit_detail.get_parent() as Control, _fgui_detail_payload(_fgui_detail_hero))
-			return
-		if _fgui_detail != null and is_instance_valid(_fgui_detail) and _fgui_detail_hero != "":
-			_fgui_detail.bind_with(_fgui_detail_payload(_fgui_detail_hero))
+	# 详情页：重灌一次数据即可（不再重建手搓面板）
+	if _kit_detail != null and is_instance_valid(_kit_detail):
+		if _fgui_detail_hero != "":
+			_kit_detail.open(_kit_detail.get_parent() as Control, _fgui_detail_payload(_fgui_detail_hero))
 		return
 	if current_hero_id == "" or not data.heroes.has(current_hero_id): return
 	var h = data.heroes[current_hero_id]
@@ -1109,7 +1009,7 @@ func update_hero_panel():
 				tab_btn.add_theme_stylebox_override(st, tab_sty)
 
 func on_hero_level_upgrade():
-	# 十连开关统一走 _is_batch_on()：FGUI 详情页的「连续十次」勾选也生效（原来只认手搓面板的复选框）
+	# 十连开关统一走 _is_batch_on()：详情页的「连续十次」勾选也生效（原来只认手搓面板的复选框）
 	var batch: bool = _is_batch_on()
 	
 	var upgraded = data.upgrade_hero_level(current_hero_id, batch)
@@ -1416,13 +1316,8 @@ func open_hero_detail(hero_id: String):
 	open_hero_panel(hero_id)
 
 func update_hero_list():
-	if USE_FGUI_PAGES:
-		if USE_KIT_LIST:
-			if _kit_list != null and is_instance_valid(_kit_list):
-				_kit_list.open(_kit_list.get_parent() as Control, _fgui_list_payload())
-			return
-		if _fgui_list != null and is_instance_valid(_fgui_list) and _fgui_list.obj != null:
-			_fgui_list.bind_with(_fgui_list_payload())
+	if _kit_list != null and is_instance_valid(_kit_list):
+		_kit_list.open(_kit_list.get_parent() as Control, _fgui_list_payload())
 		return
 	# 分帧建卡未完成：不能在这里取消构建（会漏掉后半段卡片，列表永远不完整），
 	# 先记一笔，等建完由 _build_hero_cards_deferred 统一全量刷新一次。
@@ -1920,7 +1815,7 @@ func _render_skill_detail(list: VBoxContainer, item: Dictionary) -> void:
 
 # 页签渲染入口：满级技能沉底 + 选中索引回退 + 按钮排 + 详情区
 func _render_skill_tab(list: VBoxContainer, items: Array, tab_id: String) -> void:
-	# 采集模式（FGUI 详情页复用同一份数据构建）：不画手搓控件，只把条目交出去
+	# 采集模式（详情页复用同一份数据构建）：不画手搓控件，只把条目交出去
 	if _collect_mode:
 		_collect_bucket = items
 		return
