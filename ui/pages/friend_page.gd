@@ -337,14 +337,14 @@ func update_friend_page():
 		ids.sort_custom(func(a, b): return data.friends[a].friendly > data.friends[b].friendly)
 		for fid in ids:
 			var f = data.friends[fid]
-			rows.append({"id": fid, "name": f.name, "portrait": "res://assets/portraits/friends_half/%s.png" % fid,
+			rows.append({"id": fid, "name": f.name, "portrait": "res://assets/portraits/friends_card/%s.png" % fid,
 				"friendly": int(f.friendly), "talent": int(f.talent), "locked": false,
 				"category": str(f.get("category", ""))})
 		for fid in data.get_all_friend_ids():
 			if data.friends.has(fid): continue
 			var cfg = data.get_friend_config(fid)
 			rows.append({"id": fid, "name": str(cfg.get("name", "未知")),
-				"portrait": "res://assets/portraits/friends_half/%s.png" % fid,
+				"portrait": "res://assets/portraits/friends_card/%s.png" % fid,
 				"friendly": 0, "talent": 0, "locked": true, "vip": int(data.get_friend_unlock_vip(fid)),
 				"category": str(cfg.get("category", ""))})
 		_friend_fgui.refresh(rows)
@@ -453,7 +453,10 @@ func show_friend_detail(friend_id: String):
 			"quality": _friend_quality(friend_id),
 		})
 		fd.set_gifts(_gift_rows())
-		fd.size = page.size
+		# 2026-12-02：根节点已经是 PRESET_FULL_RECT，再赋 size 会触发
+		# "Nodes with non-equal opposite anchors will have their size overridden after _ready()"，
+		# 这里改为直接重申铺满预设，让 _fit() 跟着 resized 走
+		fd.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 		fd.visible = true
 	page.get_node("FriendDetail").visible = false
 	# 【新增】加载立绘背景（旧详情页用；零件库详情自带背景，故加载后立刻隐藏）
@@ -461,7 +464,7 @@ func show_friend_detail(friend_id: String):
 	page.get_node("PortraitBg").visible = false
 	_update_friend_page_detail()
 	if _friend_detail_fgui != null:
-		_friend_detail_fgui.size = page.size
+		_friend_detail_fgui.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 		_friend_detail_fgui.z_index = 20
 		_friend_detail_fgui.visible = true
 

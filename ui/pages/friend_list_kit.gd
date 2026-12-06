@@ -14,8 +14,9 @@ const STEP_Y := 370.0
 const DISC := 272.0
 const DISC_PAD := 14.0          # 圆底外扩，留出品质色光晕；DISC_OFF 必须 ≥ DISC_PAD，否则被 CLIP 裁口
 const DISC_OFF := 18.0          # (CARD.x 336 - DISC 272) / 2
-const HALF_DIR := "res://assets/portraits/friends_half/"
-const ROUND_DIR := "res://assets/portraits/friends_round/"
+# 2026-12-02：从 friends/ 高清立绘重裁的 480 圆图（tools/portrait_rebuild.py）；
+# 2026-12-05 起 117 个挚友全部有卡（重裁 97 + half 兜底 20），half / round 目录已下线
+const CARD_DIR := "res://assets/portraits/friends_card/"
 const FRIEND_BG := "res://assets/backgrounds/bg_friend_detail.png"
 
 const GOLD := Color(0.96, 0.88, 0.70)
@@ -127,7 +128,7 @@ func _on_prefetch_tick() -> void:
 	var n := 0
 	while _prefetch_cursor < _shown.size() and n < 4:
 		var fid := str(_shown[_prefetch_cursor].get("id", ""))
-		PartsKit.file_texture(HALF_DIR + fid + ".png")
+		PartsKit.file_texture(CARD_DIR + fid + ".png")
 		_prefetch_cursor += 1
 		n += 1
 
@@ -249,7 +250,7 @@ func _create_card() -> Control:
 	disc.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	card.add_child(disc)
 
-	# 立绘：friends_half 的透明半身像，铺满圆底 —— 人物轮廓外自然透出品质色背景（原作同款）
+	# 立绘：friends_card 的圆形半身像，铺满圆底 —— 人物轮廓外自然透出品质色背景（原作同款）
 	var pic := TextureRect.new()
 	pic.name = "Pic"
 	pic.position = Vector2(DISC_OFF, DISC_OFF)
@@ -597,11 +598,9 @@ func _bind_card(card: Control, row: Dictionary) -> void:
 	card.set_meta("row", row)
 	card.name = "Card_" + fid
 	var pic := card.get_node("Pic") as TextureRect
-	# 列表用 friends_half 的透明半身像：人物轮廓外透出品质色圆底（原作同款）；
-	# 缺失时依次回退圆图、rows 里的 portrait
-	var tex := PartsKit.file_texture(HALF_DIR + fid + ".png")
-	if tex == null:
-		tex = PartsKit.file_texture(ROUND_DIR + fid + ".png")
+	# 列表统一用 friends_card（480 圆形半身像）：人物轮廓外透出品质色圆底（原作同款）；
+	# 2026-12-05 起 friends_card 已补齐全部 117 个挚友，不再需要 half / round 回退
+	var tex := PartsKit.file_texture(CARD_DIR + fid + ".png")
 	if tex == null:
 		var path := str(row.get("portrait", ""))
 		if path != "":

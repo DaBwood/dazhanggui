@@ -369,11 +369,11 @@ func set_friend(info: Dictionary) -> void:
 	_friend_id = str(info.get("id", ""))
 	var nm := str(info.get("name", ""))
 	var q := int(info.get("quality", 0))
-	# 立绘（缺全图时退回半身图）
+	# 立绘（缺全图时退回列表卡图，friends_half 已下线）
 	if _portrait != null:
 		var tex := PartsKit.file_texture(PORTRAIT_DIR + _friend_id + ".png")
 		if tex == null:
-			tex = PartsKit.file_texture("res://assets/portraits/friends_half/" + _friend_id + ".png")
+			tex = PartsKit.file_texture("res://assets/portraits/friends_card/" + _friend_id + ".png")
 		_portrait.texture = tex
 		_portrait.visible = tex != null
 	# 名签
