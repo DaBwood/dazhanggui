@@ -27,10 +27,17 @@ func bind_data(hero_id: String, data, locked: bool) -> void:
 	set_meta("hero_id", hero_id)
 	set_meta("locked", locked)
 	var cfg = data.get_hero_config(hero_id)
-	# 卡片=穿戴服装优先（非默认且有图）→免抠立绘（heroes_card 优先）→全幅立绘，+ 当前品质纯色底
+	# 卡片=穿戴服装优先（服装半身图 heroes_cos_card → 服装整幅）→免抠立绘（heroes_card 优先）→全幅立绘，+ 当前品质纯色底
 	# 【性能】只在路径变化时换图：旧实现每轮先 texture=null 再 load，会释放并重新解码 PNG
 	# （69 张缩略图实测约 184 ms/轮），且每轮都触发重绘。
 	var cos_p: String = data.costume_system.get_worn_cos_path(hero_id)
+	if cos_p != "":
+		# 服装卡图优先：和 heroes_cos 同一套 cos_id，只是换成预先裁好的半身长方形
+		var cos_id: String = data.costume_system.get_worn_cos(hero_id)
+		if cos_id != "":
+			var cos_card := "res://assets/portraits/heroes_cos_card/%s.png" % cos_id
+			if ResourceLoader.exists(cos_card):
+				cos_p = cos_card
 	var p := cos_p if cos_p != "" else _resolve_portrait_path(hero_id)
 	if not has_meta("portrait_path") or str(get_meta("portrait_path")) != p:
 		set_meta("portrait_path", p)

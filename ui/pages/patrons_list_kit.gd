@@ -344,6 +344,14 @@ func _bind_card(card: Control, h: Dictionary) -> void:
 func _portrait_texture(key: String) -> Texture2D:
 	if key == "":
 		return null
+	# 穿戴了服装的门客优先用服装半身图（heroes_cos_card），缺图才回落默认卡图/全幅立绘
+	if _c != null and is_instance_valid(_c):
+		var cs = _c.data.costume_system
+		var cos_id: String = str(cs.get_worn_cos(key)) if cs != null else ""
+		if cos_id != "":
+			var pc := "res://assets/portraits/heroes_cos_card/%s.png" % cos_id
+			if FileAccess.file_exists(pc):
+				return _texture_from_file(pc)
 	var p1 := "res://assets/portraits/heroes_card/%s.png" % key
 	if FileAccess.file_exists(p1):
 		return _texture_from_file(p1)
